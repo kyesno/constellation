@@ -1,0 +1,2539 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI 3D 姿勢木偶工作室 Pro (IK拖曳 / 雙人模式 / 84姿勢 / 手勢 / 描圖)</title>
+  <style>
+    :root {
+      --bg: #10131a;
+      --panel: rgba(20, 24, 36, 0.94);
+      --card: rgba(0, 0, 0, 0.28);
+      --border: rgba(255, 255, 255, 0.1);
+      --accent: #4f8cff;
+      --accent-hover: #70a5ff;
+      --green: #00e676;
+      --purple: #ab47bc;
+      --text: #eef1f8;
+      --text-muted: #8b94ab;
+      --sidebar-w: 308px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      font-family: "Inter", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    #viewport {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+    }
+
+    /* 參考圖描圖疊層 */
+    #ref-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 4;
+      pointer-events: none;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    #ref-img {
+      max-width: 90%;
+      max-height: 90%;
+      object-fit: contain;
+      opacity: 0.35;
+    }
+
+    /* 畫幅構圖安全框 */
+    #aspect-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 6;
+    }
+
+    #aspect-box {
+      border: 2px dashed rgba(79, 140, 255, 0.72);
+      box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.45);
+      border-radius: 4px;
+      display: none;
+      position: relative;
+    }
+
+    #aspect-label {
+      position: absolute;
+      top: -24px;
+      left: 0;
+      background: var(--accent);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 4px;
+      white-space: nowrap;
+    }
+
+    /* Top Bar */
+    .top-bar {
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      max-width: calc(100vw - 650px);
+      display: flex;
+      justify-content: center;
+      gap: 6px;
+      z-index: 15;
+      pointer-events: none;
+      flex-wrap: wrap;
+      transition: max-width 0.25s ease;
+    }
+
+    body.left-collapsed.right-collapsed .top-bar { max-width: calc(100vw - 110px); }
+    body.left-collapsed:not(.right-collapsed) .top-bar,
+    body.right-collapsed:not(.left-collapsed) .top-bar { max-width: calc(100vw - 385px); }
+
+    .bar-group {
+      pointer-events: auto;
+      background: var(--panel);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      padding: 5px 7px;
+      border-radius: 10px;
+      display: flex;
+      gap: 4px;
+      align-items: center;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+      flex-wrap: wrap;
+    }
+
+    /* Collapsible Sidebars */
+    .sidebar-left, .sidebar-right {
+      position: absolute;
+      top: 10px;
+      bottom: 10px;
+      width: var(--sidebar-w);
+      background: var(--panel);
+      backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      display: flex;
+      flex-direction: column;
+      z-index: 20;
+      box-shadow: 0 12px 32px rgba(0,0,0,0.48);
+      overflow: hidden;
+      transition: transform 0.25s ease, opacity 0.2s ease;
+    }
+
+    .sidebar-left { left: 10px; }
+    .sidebar-right { right: 10px; }
+
+    body.left-collapsed .sidebar-left { transform: translateX(calc(-100% - 16px)); opacity: 0; pointer-events: none; }
+    body.right-collapsed .sidebar-right { transform: translateX(calc(100% + 16px)); opacity: 0; pointer-events: none; }
+
+    .sidebar-toggle {
+      position: absolute;
+      top: 14px;
+      z-index: 25;
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--text);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      box-shadow: 0 6px 16px rgba(0,0,0,0.4);
+      transition: left 0.25s ease, right 0.25s ease, background 0.15s;
+    }
+
+    .sidebar-toggle:hover { background: rgba(79, 140, 255, 0.3); }
+    #toggle-left-btn { left: calc(var(--sidebar-w) + 16px); }
+    #toggle-right-btn { right: calc(var(--sidebar-w) + 16px); }
+    body.left-collapsed #toggle-left-btn { left: 10px; }
+    body.right-collapsed #toggle-right-btn { right: 10px; }
+
+    .panel-header {
+      padding: 10px 13px;
+      border-bottom: 1px solid var(--border);
+      font-size: 13.5px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: rgba(255,255,255,0.03);
+      flex-shrink: 0;
+    }
+
+    .panel-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .panel-scroll::-webkit-scrollbar { width: 5px; }
+    .panel-scroll::-webkit-scrollbar-thumb {
+      background: rgba(255,255,255,0.2);
+      border-radius: 4px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 10px;
+      padding: 9px 10px;
+    }
+
+    .card-title {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #82b1ff;
+      margin-bottom: 7px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn {
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--text);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      padding: 5px 8px;
+      border-radius: 7px;
+      font-size: 11.5px;
+      cursor: pointer;
+      transition: all 0.14s ease;
+      text-align: center;
+      line-height: 1.25;
+    }
+
+    .btn:hover {
+      background: rgba(79, 140, 255, 0.25);
+      border-color: var(--accent-hover);
+    }
+
+    .btn.active {
+      background: var(--accent);
+      border-color: var(--accent-hover);
+      color: #fff;
+      font-weight: 700;
+    }
+
+    .btn.ik-active {
+      background: linear-gradient(135deg, #00897b, #00c853);
+      border-color: #69f0ae;
+      color: #fff;
+      font-weight: 700;
+    }
+
+    .btn.duo-active {
+      background: linear-gradient(135deg, #7b1fa2, #ab47bc);
+      border-color: #e1bee7;
+      color: #fff;
+      font-weight: 700;
+    }
+
+    .btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #3a7bd5, #4f8cff);
+      border-color: #7ab0ff;
+      color: #fff;
+      font-weight: 700;
+      padding: 8px 10px;
+      font-size: 12.5px;
+    }
+
+    .btn-secondary {
+      background: linear-gradient(135deg, #00897b, #00bfa5);
+      border-color: #4dd0e1;
+      color: #fff;
+      font-weight: 700;
+      padding: 7px 10px;
+      font-size: 12px;
+    }
+
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+    .grid-5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+
+    .search-box {
+      width: 100%;
+      background: #0d1018;
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.16);
+      padding: 6px 9px;
+      border-radius: 7px;
+      font-size: 12px;
+      margin-bottom: 7px;
+      outline: none;
+      user-select: text;
+    }
+
+    .search-box:focus { border-color: var(--accent); }
+
+    .cat-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-bottom: 7px;
+    }
+
+    .cat-tab {
+      font-size: 10.5px;
+      padding: 4px 6px;
+      border-radius: 6px;
+      background: rgba(255,255,255,0.05);
+      color: var(--text-muted);
+      border: 1px solid transparent;
+      cursor: pointer;
+      text-align: center;
+      flex: 1 0 auto;
+    }
+
+    .cat-tab.active {
+      background: rgba(79, 140, 255, 0.24);
+      color: #fff;
+      border-color: var(--accent);
+      font-weight: 700;
+    }
+
+    .pose-list {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 5px;
+      max-height: 215px;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+
+    .pose-list::-webkit-scrollbar { width: 4px; }
+    .pose-list::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 3px; }
+
+    .pose-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 3px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 7px;
+      padding: 5px 6px;
+      font-size: 11px;
+      color: var(--text);
+      cursor: pointer;
+      transition: all 0.12s;
+      text-align: left;
+    }
+
+    .pose-item:hover {
+      background: rgba(79, 140, 255, 0.22);
+      border-color: var(--accent-hover);
+    }
+
+    .pose-item.active {
+      background: var(--accent);
+      border-color: var(--accent-hover);
+      color: #fff;
+      font-weight: 700;
+    }
+
+    .pose-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+    }
+
+    .fav-star {
+      font-size: 12px;
+      color: rgba(255,255,255,0.3);
+      padding: 0 2px;
+      flex-shrink: 0;
+    }
+
+    .fav-star.starred { color: #ffd54f; }
+
+    select {
+      width: 100%;
+      background: #0d1018;
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.18);
+      padding: 6px 8px;
+      border-radius: 7px;
+      font-size: 12px;
+      margin-bottom: 7px;
+      outline: none;
+    }
+
+    .slider-group { margin-bottom: 6px; }
+    .slider-group:last-child { margin-bottom: 0; }
+
+    .slider-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-bottom: 2px;
+    }
+
+    .slider-header b {
+      color: #fff;
+      font-family: monospace;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      width: 100%;
+      height: 5px;
+      background: rgba(255,255,255,0.16);
+      border-radius: 3px;
+      outline: none;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 2px solid #fff;
+      cursor: pointer;
+    }
+
+    .legend-bar {
+      display: flex;
+      gap: 8px;
+      font-size: 10.5px;
+      color: var(--text-muted);
+      margin-top: 6px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+
+    .legend-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      margin-right: 3px;
+      vertical-align: middle;
+    }
+
+    .hint-box {
+      font-size: 10.5px;
+      color: #a8c7ff;
+      background: rgba(79, 140, 255, 0.12);
+      border: 1px solid rgba(79, 140, 255, 0.25);
+      border-radius: 6px;
+      padding: 5px 7px;
+      margin-bottom: 6px;
+      line-height: 1.4;
+    }
+
+    .bottom-tip {
+      position: absolute;
+      bottom: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 6px 14px;
+      border-radius: 20px;
+      font-size: 11.5px;
+      color: var(--text-muted);
+      z-index: 15;
+      pointer-events: none;
+      white-space: nowrap;
+      max-width: calc(100vw - 40px);
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .bottom-tip b { color: #fff; }
+
+    #toast {
+      position: fixed;
+      top: 68px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-10px);
+      background: rgba(20, 26, 40, 0.96);
+      border: 1px solid var(--accent);
+      color: #fff;
+      padding: 8px 16px;
+      border-radius: 10px;
+      font-size: 12.5px;
+      font-weight: 600;
+      z-index: 100;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s, transform 0.2s;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+    }
+
+    #toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .duo-controls { display: none; margin-top: 7px; padding-top: 7px; border-top: 1px dashed rgba(255,255,255,0.12); }
+    .duo-controls.visible { display: block; }
+
+    @media (max-width: 1120px) {
+      :root { --sidebar-w: 276px; }
+      .top-bar { max-width: calc(100vw - 120px); }
+      .bottom-tip { display: none; }
+    }
+  </style>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+
+  <div id="viewport"></div>
+
+  <!-- 參考圖描圖疊層 -->
+  <div id="ref-overlay">
+    <img id="ref-img" alt="參考描圖底圖" />
+  </div>
+
+  <div id="toast"></div>
+
+  <!-- 側欄折疊鈕 -->
+  <button class="sidebar-toggle" id="toggle-left-btn" title="收合/展開左側姿勢庫">◀</button>
+  <button class="sidebar-toggle" id="toggle-right-btn" title="收合/展開右側微調">▶</button>
+
+  <!-- 畫幅裁切預覽框 -->
+  <div id="aspect-overlay">
+    <div id="aspect-box">
+      <span id="aspect-label">16:9</span>
+    </div>
+  </div>
+
+  <!-- 頂部快速視角、IK模式與雙人列 -->
+  <div class="top-bar">
+    <div class="bar-group">
+      <button class="btn ik-active" id="btn-mode-ik" title="直接拖曳手掌與腳踝發光球，手臂與腿會自動彎曲">✋ 拖曳手腳 (IK)</button>
+      <button class="btn" id="btn-mode-fk" title="點選任一關節旋轉角度">🔄 旋轉關節 (FK)</button>
+      <button class="btn" id="btn-toggle-duo" title="新增第二位角色做雙人互動構圖">👥 雙人模式</button>
+    </div>
+    <div class="bar-group">
+      <button class="btn" id="cam-front">正面</button>
+      <button class="btn" id="cam-threeq">3/4側</button>
+      <button class="btn" id="cam-left">左側</button>
+      <button class="btn" id="cam-right">右側</button>
+      <button class="btn" id="cam-back">背面</button>
+      <button class="btn" id="cam-high">俯視</button>
+      <button class="btn" id="cam-low">仰視</button>
+      <button class="btn" id="cam-bust">半身</button>
+    </div>
+    <div class="bar-group">
+      <span style="font-size:10.5px;color:var(--text-muted);padding:0 2px;">鏡頭:</span>
+      <button class="btn fov-btn" data-fov="24">85mm</button>
+      <button class="btn fov-btn active" data-fov="38">50mm</button>
+      <button class="btn fov-btn" data-fov="58">28mm</button>
+      <button class="btn fov-btn" data-fov="75">18mm</button>
+    </div>
+    <div class="bar-group">
+      <button class="btn" id="btn-undo" title="復原 (Ctrl+Z)" disabled>↶ 復原</button>
+      <button class="btn" id="btn-redo" title="重做 (Ctrl+Y)" disabled>↷ 重做</button>
+    </div>
+  </div>
+
+  <!-- 左側面板：視覺模式 + 雙人切換 + 84 組姿勢庫 + 道具與比例 -->
+  <aside class="sidebar-left">
+    <div class="panel-header">
+      <span>🤖 AI 姿勢木偶工作室 Pro</span>
+      <span id="pose-count-badge" style="font-size:11px;color:var(--green);">84 Poses</span>
+    </div>
+    <div class="panel-scroll">
+
+      <!-- 0. 雙人互動控制 (開啟雙人模式時展開) -->
+      <div class="card duo-controls" id="duo-panel">
+        <div class="card-title">
+          <span>👥 雙人互動控制</span>
+          <span id="active-char-label" style="font-size:10.5px;color:#e1bee7;">目前控制：角色 A</span>
+        </div>
+        <div class="grid-2" style="margin-bottom:6px;">
+          <button class="btn active char-sel-btn" data-char="0">控制 角色 A</button>
+          <button class="btn char-sel-btn" data-char="1">控制 角色 B</button>
+        </div>
+        <div class="grid-3" style="margin-bottom:6px;">
+          <button class="btn duo-preset-btn" data-duo="face">面對面</button>
+          <button class="btn duo-preset-btn" data-duo="side">並肩合照</button>
+          <button class="btn duo-preset-btn" data-duo="back">背靠背</button>
+        </div>
+        <div class="slider-group">
+          <div class="slider-header"><span>角色左右位置 (X)</span><b id="val-cx">0.00m</b></div>
+          <input type="range" id="char-pos-x" min="-1.5" max="1.5" step="0.02" value="0" />
+        </div>
+        <div class="slider-group">
+          <div class="slider-header"><span>角色前後位置 (Z)</span><b id="val-cz">0.00m</b></div>
+          <input type="range" id="char-pos-z" min="-1.5" max="1.5" step="0.02" value="0" />
+        </div>
+        <div class="slider-group">
+          <div class="slider-header"><span>角色整體轉向</span><b id="val-crot">0°</b></div>
+          <input type="range" id="char-rot-y" min="-180" max="180" step="5" value="0" />
+        </div>
+      </div>
+
+      <!-- 1. AI 渲染模式 -->
+      <div class="card">
+        <div class="card-title"><span>🎨 1. AI 辨識視覺模式</span></div>
+        <div class="grid-2">
+          <button class="btn mode-btn active" data-mode="ai_color">雙色高對比</button>
+          <button class="btn mode-btn" data-mode="openpose">OpenPose 標準</button>
+          <button class="btn mode-btn" data-mode="mannequin">藝用素體木偶</button>
+          <button class="btn mode-btn" data-mode="depth">Depth 深度圖</button>
+        </div>
+        <div class="legend-bar" id="color-legend">
+          <span><i class="legend-dot" style="background:#00c8ff;"></i>角色左手/左腿</span>
+          <span><i class="legend-dot" style="background:#ff5a36;"></i>角色右手/右腿</span>
+          <span><i class="legend-dot" style="background:#00e676;"></i>正面/掌心</span>
+        </div>
+      </div>
+
+      <!-- 2. 84 組分類預設姿勢庫 -->
+      <div class="card">
+        <div class="card-title">
+          <span>⚡ 2. 姿勢庫 (點 ★ 收藏)</span>
+          <span id="visible-pose-count" style="font-size:10.5px;color:var(--text-muted);">12 項</span>
+        </div>
+
+        <input type="text" id="pose-search" class="search-box" placeholder="🔍 搜尋姿勢 (如：坐、踢、劍、排球、回眸)..." />
+
+        <div class="grid-3" style="margin-bottom:7px;">
+          <button class="btn scope-btn active" data-scope="all">套用全身</button>
+          <button class="btn scope-btn" data-scope="upper">僅上半身</button>
+          <button class="btn scope-btn" data-scope="lower">僅下半身</button>
+        </div>
+
+        <div class="cat-tabs" id="cat-tabs">
+          <div class="cat-tab active" data-cat="basic">日常</div>
+          <div class="cat-tab" data-cat="fashion">時尚</div>
+          <div class="cat-tab" data-cat="casual">坐臥</div>
+          <div class="cat-tab" data-cat="sports">運動</div>
+          <div class="cat-tab" data-cat="combat">武術</div>
+          <div class="cat-tab" data-cat="weapon">武器</div>
+          <div class="cat-tab" data-cat="action">英雄</div>
+          <div class="cat-tab" data-cat="cute">二次元</div>
+          <div class="cat-tab" data-cat="all">全部</div>
+          <div class="cat-tab" data-cat="fav">★收藏</div>
+        </div>
+
+        <div class="pose-list" id="pose-buttons-container"></div>
+      </div>
+
+      <!-- 3. 幾何道具與貼地/鏡像 -->
+      <div class="card">
+        <div class="card-title">
+          <span>🗡️ 3. 互動道具輔助</span>
+          <select id="prop-attach" style="width:auto;margin:0;padding:2px 6px;font-size:10.5px;">
+            <option value="free">自由移動</option>
+            <option value="rightHand">跟隨右手</option>
+            <option value="leftHand">跟隨左手</option>
+          </select>
+        </div>
+        <div class="grid-4">
+          <button class="btn prop-btn active" data-prop="none">無</button>
+          <button class="btn prop-btn" data-prop="ball">球體</button>
+          <button class="btn prop-btn" data-prop="sword">長劍</button>
+          <button class="btn prop-btn" data-prop="greatsword">大劍</button>
+          <button class="btn prop-btn" data-prop="staff">法杖</button>
+          <button class="btn prop-btn" data-prop="rifle">步槍</button>
+          <button class="btn prop-btn" data-prop="book">書本</button>
+          <button class="btn prop-btn" data-prop="chair">方凳</button>
+        </div>
+        <div style="margin-top:7px;" class="grid-2">
+          <button class="btn active" id="btn-auto-ground">🧲 自動貼地: 開</button>
+          <button class="btn" id="btn-flip-pose">⇄ 左右鏡像</button>
+        </div>
+      </div>
+
+      <!-- 4. 身形比例一鍵預設與微調 -->
+      <div class="card">
+        <div class="card-title">
+          <span>📏 4. 體型預設與比例</span>
+          <button class="btn" id="btn-reset-body" style="padding:2px 6px;font-size:10px;">重置</button>
+        </div>
+        <div class="grid-5" style="margin-bottom:7px;">
+          <button class="btn body-preset-btn active" data-preset="std">標準</button>
+          <button class="btn body-preset-btn" data-preset="female">女性</button>
+          <button class="btn body-preset-btn" data-preset="male">壯碩</button>
+          <button class="btn body-preset-btn" data-preset="anime">修長</button>
+          <button class="btn body-preset-btn" data-preset="chibi">Q版</button>
+        </div>
+        <div class="slider-group">
+          <div class="slider-header"><span>頭身大小</span><b id="val-head">1.00x</b></div>
+          <input type="range" id="body-head" min="0.75" max="1.75" step="0.05" value="1.0" />
+        </div>
+        <div class="slider-group">
+          <div class="slider-header"><span>肩膀寬度</span><b id="val-shoulder">1.00x</b></div>
+          <input type="range" id="body-shoulder" min="0.72" max="1.45" step="0.05" value="1.0" />
+        </div>
+        <div class="slider-group">
+          <div class="slider-header"><span>雙腿長度</span><b id="val-leg">1.00x</b></div>
+          <input type="range" id="body-leg" min="0.65" max="1.35" step="0.05" value="1.0" />
+        </div>
+      </div>
+
+    </div>
+  </aside>
+
+  <!-- 右側面板：IK/FK 控制 + 手勢預設 + 描圖疊層 + 匯出工具 -->
+  <aside class="sidebar-right">
+    <div class="panel-header">
+      <span>🎯 微調、手勢與匯出</span>
+      <span id="current-joint-badge" style="font-size:11px;color:var(--green);">拖曳手腳(IK)</span>
+    </div>
+    <div class="panel-scroll">
+
+      <!-- 1. 關節旋轉與 IK 提示 -->
+      <div class="card">
+        <div class="card-title">
+          <span>🕹️ 關節控制</span>
+          <button class="btn active" id="btn-joint-limits" style="padding:2px 6px;font-size:10px;" title="避免手肘/膝蓋反折">防反折:開</button>
+        </div>
+
+        <div class="hint-box" id="ik-hint">
+          ✋ <b>手腳拖曳模式 (IK)</b>：點選角色手掌或腳踝上的<b>發光圓球</b>並拖曳箭頭，整條手臂或腿就會自動自然彎曲！
+        </div>
+
+        <select id="joint-select"></select>
+
+        <div class="slider-group">
+          <div class="slider-header"><span>前後彎曲/擺動 (X)</span><b id="lbl-rx">0°</b></div>
+          <input type="range" id="sl-rx" min="-175" max="175" step="1" value="0" />
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-header"><span>左右扭轉/朝向 (Y)</span><b id="lbl-ry">0°</b></div>
+          <input type="range" id="sl-ry" min="-175" max="175" step="1" value="0" />
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-header"><span>側向張合/傾斜 (Z)</span><b id="lbl-rz">0°</b></div>
+          <input type="range" id="sl-rz" min="-175" max="175" step="1" value="0" />
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-header"><span>高度偏移 (跳躍/懸浮)</span><b id="lbl-py">0.00m</b></div>
+          <input type="range" id="sl-py" min="-0.60" max="0.90" step="0.01" value="0" />
+        </div>
+
+        <div class="grid-2" style="margin-top:6px;">
+          <button class="btn" id="btn-reset-joint">重置此關節</button>
+          <button class="btn" id="btn-copy-lr">對稱到另一側</button>
+        </div>
+      </div>
+
+      <!-- 2. 左右手勢預設 -->
+      <div class="card">
+        <div class="card-title"><span>🖐️ 手部姿勢預設 (減少 AI 畫手崩壞)</span></div>
+        <div style="font-size:10.5px;color:#72d8ff;margin-bottom:3px;">🔵 左手手勢</div>
+        <div class="grid-5" style="margin-bottom:6px;">
+          <button class="btn hand-btn active" data-side="left" data-pose="relax">自然</button>
+          <button class="btn hand-btn" data-side="left" data-pose="fist">握拳</button>
+          <button class="btn hand-btn" data-side="left" data-pose="open">張開</button>
+          <button class="btn hand-btn" data-side="left" data-pose="point">指點</button>
+          <button class="btn hand-btn" data-side="left" data-pose="peace">比耶</button>
+        </div>
+        <div style="font-size:10.5px;color:#ff8a65;margin-bottom:3px;">🟠 右手手勢</div>
+        <div class="grid-5">
+          <button class="btn hand-btn active" data-side="right" data-pose="relax">自然</button>
+          <button class="btn hand-btn" data-side="right" data-pose="fist">握拳</button>
+          <button class="btn hand-btn" data-side="right" data-pose="open">張開</button>
+          <button class="btn hand-btn" data-side="right" data-pose="point">指點</button>
+          <button class="btn hand-btn" data-side="right" data-pose="peace">比耶</button>
+        </div>
+      </div>
+
+      <!-- 3. 參考圖描圖疊層 -->
+      <div class="card">
+        <div class="card-title">
+          <span>🖼️ 參考圖描圖墊底 (照圖擺姿勢)</span>
+        </div>
+        <div class="grid-2" style="margin-bottom:6px;">
+          <button class="btn" id="btn-upload-ref">📤 上傳參考圖</button>
+          <button class="btn" id="btn-clear-ref">🗑️ 清除底圖</button>
+        </div>
+        <input type="file" id="file-ref" style="display:none;" accept="image/*" />
+        <div class="slider-group">
+          <div class="slider-header"><span>參考圖透明度 (匯出時自動隱藏)</span><b id="lbl-ref-op">35%</b></div>
+          <input type="range" id="sl-ref-op" min="0" max="85" step="5" value="35" />
+        </div>
+      </div>
+
+      <!-- 4. 畫面控制、光影與背景 -->
+      <div class="card">
+        <div class="card-title"><span>💡 視圖、光影與背景</span></div>
+        <div class="grid-2" style="margin-bottom:6px;">
+          <button class="btn active" id="toggle-gizmo">3D 控制環: 開</button>
+          <button class="btn active" id="toggle-grid">地板格線: 開</button>
+        </div>
+        <div class="slider-group" style="margin-bottom:6px;">
+          <div class="slider-header"><span>主光源角度 (藝用素體陰影)</span><b id="lbl-light">40°</b></div>
+          <input type="range" id="sl-light" min="0" max="360" step="5" value="40" />
+        </div>
+        <div class="grid-4">
+          <button class="btn bg-btn active" data-bg="#10131a">深灰</button>
+          <button class="btn bg-btn" data-bg="#000000">純黑</button>
+          <button class="btn bg-btn" data-bg="#ffffff">純白</button>
+          <button class="btn bg-btn" data-bg="#00b140">綠幕</button>
+        </div>
+      </div>
+
+      <!-- 5. AI 畫幅比例與一鍵出圖 -->
+      <div class="card">
+        <div class="card-title"><span>📐 AI 畫幅與多圖匯出</span></div>
+        <div class="grid-3" style="margin-bottom:8px;">
+          <button class="btn aspect-btn active" data-aspect="free">全畫面</button>
+          <button class="btn aspect-btn" data-aspect="3:4">3:4 豎圖</button>
+          <button class="btn aspect-btn" data-aspect="9:16">9:16 手機</button>
+          <button class="btn aspect-btn" data-aspect="1:1">1:1 方圖</button>
+          <button class="btn aspect-btn" data-aspect="4:3">4:3 橫圖</button>
+          <button class="btn aspect-btn" data-aspect="16:9">16:9 影片</button>
+        </div>
+
+        <button class="btn btn-primary" id="btn-export-png" style="width:100%;margin-bottom:6px;">
+          📸 匯出目前視角 PNG
+        </button>
+
+        <button class="btn btn-secondary" id="btn-export-pack" style="width:100%;margin-bottom:6px;" title="同視角一次輸出 OpenPose + Depth + 藝用木偶三張圖">
+          📦 一鍵匯出 AI 三圖組 (Pose+Depth+素體)
+        </button>
+
+        <div class="grid-2">
+          <button class="btn" id="btn-save-json">💾 存動作 JSON</button>
+          <button class="btn" id="btn-load-json">📂 載入 JSON</button>
+        </div>
+        <input type="file" id="file-json" style="display:none;" accept=".json" />
+      </div>
+
+    </div>
+  </aside>
+
+  <div class="bottom-tip">
+    💡 <b>IK 模式</b>直接拖手掌/腳踝發光球 ｜ <b>FK 模式</b>轉單一關節 ｜ <b>Space</b> 隱藏控制環 ｜ <b>Ctrl+Z</b> 復原
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { TransformControls } from 'three/addons/controls/TransformControls.js';
+
+    // ==========================================
+    // 0. Toast 提示與側欄折疊
+    // ==========================================
+    const toastEl = document.getElementById('toast');
+    let toastTimer = null;
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2300);
+    }
+
+    document.getElementById('toggle-left-btn').addEventListener('click', (e) => {
+      const collapsed = document.body.classList.toggle('left-collapsed');
+      e.currentTarget.textContent = collapsed ? '▶' : '◀';
+      updateAspectBox();
+    });
+    document.getElementById('toggle-right-btn').addEventListener('click', (e) => {
+      const collapsed = document.body.classList.toggle('right-collapsed');
+      e.currentTarget.textContent = collapsed ? '◀' : '▶';
+      updateAspectBox();
+    });
+
+    // ==========================================
+    // 1. 初始化 Three.js 場景、相機與燈光
+    // ==========================================
+    const viewport = document.getElementById('viewport');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#10131a');
+
+    const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 1.12, 3.3);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    viewport.appendChild(renderer.domElement);
+
+    const orbit = new OrbitControls(camera, renderer.domElement);
+    orbit.target.set(0, 0.92, 0);
+    orbit.enableDamping = true;
+    orbit.dampingFactor = 0.08;
+
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x303648, 1.25);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.35);
+    dirLight.position.set(2.5, 4.2, 3.0);
+    dirLight.castShadow = true;
+    scene.add(dirLight);
+
+    const rimLight = new THREE.DirectionalLight(0x88aaff, 0.55);
+    rimLight.position.set(-2.5, 2.2, -2.5);
+    scene.add(rimLight);
+
+    // 地板格線與正面方向指示
+    const gridGroup = new THREE.Group();
+    const grid = new THREE.GridHelper(5, 24, 0x4f8cff, 0x262d40);
+    gridGroup.add(grid);
+    const arrowGeo = new THREE.ConeGeometry(0.075, 0.19, 3);
+    arrowGeo.rotateX(Math.PI / 2);
+    const frontArrow = new THREE.Mesh(arrowGeo, new THREE.MeshBasicMaterial({ color: 0x00e676 }));
+    frontArrow.position.set(0, 0.01, 0.85);
+    gridGroup.add(frontArrow);
+    scene.add(gridGroup);
+
+    // ==========================================
+    // 2. 材質系統
+    // ==========================================
+    const depthShaderMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uCamPos: { value: new THREE.Vector3() },
+        uTargetDist: { value: 3.3 }
+      },
+      vertexShader: `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uCamPos;
+        uniform float uTargetDist;
+        varying vec3 vWorldPos;
+        void main() {
+          float d = distance(vWorldPos, uCamPos);
+          float nearD = max(0.2, uTargetDist - 1.0);
+          float farD = uTargetDist + 1.0;
+          float val = 1.0 - clamp((d - nearD) / (farD - nearD), 0.0, 1.0);
+          val = pow(val, 0.92);
+          gl_FragColor = vec4(vec3(val), 1.0);
+        }
+      `
+    });
+
+    const mats = {
+      centerA: new THREE.MeshStandardMaterial({ color: 0xedf2f7, roughness: 0.42 }),
+      centerB: new THREE.MeshStandardMaterial({ color: 0xd1c4e9, roughness: 0.42 }),
+      left: new THREE.MeshStandardMaterial({ color: 0x00c8ff, roughness: 0.36 }),
+      right: new THREE.MeshStandardMaterial({ color: 0xff5a36, roughness: 0.36 }),
+      joint: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.22 }),
+      faceLine: new THREE.MeshBasicMaterial({ color: 0x00e676 }),
+      prop: new THREE.MeshStandardMaterial({ color: 0xffca28, roughness: 0.35 })
+    };
+
+    // ==========================================
+    // 3. 角色工廠函數 (支援角色 A 與 角色 B 雙人互動 + 手勢 + IK 控制球)
+    // ==========================================
+    const allPickable = [];
+    const characters = [];
+
+    function createCharacter(charIdx) {
+      const root = new THREE.Group();
+      scene.add(root);
+
+      const bodyRoot = new THREE.Group();
+      root.add(bodyRoot);
+
+      const joints = {};
+      const jointSpheres = [];
+      const limbMeshes = [];
+      const handFingerGroups = { left: null, right: null };
+      const ikHandles = {};
+      const centerMat = charIdx === 0 ? mats.centerA : mats.centerB;
+
+      function addJoint(name, label, side, parent, x, y, z, radius = 0.036, openposeColor = 0xffffff) {
+        const group = new THREE.Group();
+        group.name = name;
+        group.position.set(x, y, z);
+        group.userData = { label, side, charIdx, basePos: new THREE.Vector3(x, y, z), openposeColor };
+        parent.add(group);
+
+        const sphere = new THREE.Mesh(new THREE.SphereGeometry(radius, 20, 20), mats.joint.clone());
+        sphere.castShadow = true;
+        sphere.userData = { jointName: name, isJointSphere: true, side, charIdx, openposeColor };
+        group.add(sphere);
+
+        joints[name] = group;
+        jointSpheres.push(sphere);
+        allPickable.push(sphere);
+        return group;
+      }
+
+      function addLimb(parentJoint, jointName, side, geo, x, y, z, openposeColor = 0xffffff) {
+        const mat = side === 'left' ? mats.left : side === 'right' ? mats.right : centerMat;
+        const mesh = new THREE.Mesh(geo, mat.clone());
+        mesh.position.set(x, y, z);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.userData = { jointName, side, charIdx, openposeColor, baseScale: mesh.scale.clone() };
+        parentJoint.add(mesh);
+        limbMeshes.push(mesh);
+        allPickable.push(mesh);
+        return mesh;
+      }
+
+      // --- 軀幹與頭部 ---
+      const pelvis = addJoint('pelvis', '⚪ 01. 骨盆重心', 'center', bodyRoot, 0, 0.92, 0, 0.044, 0x00ff55);
+      const pelvisMesh = addLimb(pelvis, 'pelvis', 'center', new THREE.BoxGeometry(0.20, 0.105, 0.125), 0, 0, 0, 0x00ff55);
+
+      const waist = addJoint('waist', '⚪ 02. 腰部', 'center', pelvis, 0, 0.07, 0, 0.036, 0x00ffaa);
+      addLimb(waist, 'waist', 'center', new THREE.CylinderGeometry(0.082, 0.088, 0.145, 20), 0, 0.075, 0, 0x00ffaa);
+
+      const chest = addJoint('chest', '⚪ 03. 胸腔', 'center', waist, 0, 0.15, 0, 0.042, 0xff0000);
+      const chestMesh = addLimb(chest, 'chest', 'center', new THREE.CylinderGeometry(0.118, 0.086, 0.24, 24), 0, 0.12, 0, 0xff0000);
+      chestMesh.scale.z = 0.72;
+      chestMesh.userData.baseScale.copy(chestMesh.scale);
+
+      const chestCross = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.018, 0.018), mats.faceLine);
+      chestCross.position.set(0, 0.16, 0.082);
+      chest.add(chestCross);
+
+      const neck = addJoint('neck', '⚪ 04. 頸部', 'center', chest, 0, 0.25, 0, 0.030, 0xff5500);
+      addLimb(neck, 'neck', 'center', new THREE.CylinderGeometry(0.031, 0.036, 0.08, 16), 0, 0.04, 0, 0xff5500);
+
+      const head = addJoint('head', '⚪ 05. 頭部與視線', 'center', neck, 0, 0.07, 0, 0.030, 0xff0055);
+      const headMesh = addLimb(head, 'head', 'center', new THREE.SphereGeometry(0.108, 28, 28), 0, 0.10, 0, 0xff0055);
+      headMesh.scale.set(0.92, 1.12, 0.98);
+      headMesh.userData.baseScale.copy(headMesh.scale);
+
+      // 臉部十字與鼻尖
+      const faceGuideGroup = new THREE.Group();
+      faceGuideGroup.position.set(0, 0.10, 0);
+      const eyeBand = new THREE.Mesh(new THREE.TorusGeometry(0.101, 0.007, 12, 32, Math.PI), mats.faceLine);
+      eyeBand.position.y = 0.01;
+      faceGuideGroup.add(eyeBand);
+      const centerLine = new THREE.Mesh(new THREE.TorusGeometry(0.107, 0.006, 12, 32, Math.PI), mats.faceLine);
+      centerLine.rotation.y = Math.PI / 2;
+      centerLine.rotation.z = -Math.PI / 2;
+      faceGuideGroup.add(centerLine);
+      const nosePointer = new THREE.Mesh(new THREE.ConeGeometry(0.020, 0.065, 12), mats.faceLine);
+      nosePointer.rotation.x = Math.PI / 2;
+      nosePointer.position.set(0, 0.01, 0.128);
+      faceGuideGroup.add(nosePointer);
+      head.add(faceGuideGroup);
+
+      // OpenPose 五官點
+      const opFaceGroup = new THREE.Group();
+      opFaceGroup.position.set(0, 0.10, 0);
+      [
+        { pos: [0, 0.01, 0.10], color: 0xff0000 },
+        { pos: [0.04, 0.035, 0.085], color: 0xaa00ff },
+        { pos: [-0.04, 0.035, 0.085], color: 0xff00aa },
+        { pos: [0.09, 0.02, 0.01], color: 0x5500ff },
+        { pos: [-0.09, 0.02, 0.01], color: 0xff0055 }
+      ].forEach((pt) => {
+        const dot = new THREE.Mesh(new THREE.SphereGeometry(0.018, 12, 12), new THREE.MeshBasicMaterial({ color: pt.color }));
+        dot.position.set(...pt.pos);
+        opFaceGroup.add(dot);
+      });
+      opFaceGroup.visible = false;
+      head.add(opFaceGroup);
+
+      // --- 左右手臂 + 簡易五指群組 ---
+      function createArm(isLeft) {
+        const side = isLeft ? 'left' : 'right';
+        const dir = isLeft ? 1 : -1;
+        const icon = isLeft ? '🔵' : '🟠';
+        const labelSide = isLeft ? '左' : '右';
+        const opUpper = isLeft ? 0x55ff00 : 0xffaa00;
+        const opFore = isLeft ? 0x00ff55 : 0xffff00;
+
+        const shoulder = addJoint(`${side}Shoulder`, `${icon} ${isLeft ? '06' : '10'}. ${labelSide}肩鎖骨`, side, chest, dir * 0.145, 0.22, 0, 0.038, opUpper);
+        const upperArm = addJoint(`${side}UpperArm`, `${icon} ${isLeft ? '07' : '11'}. ${labelSide}上臂`, side, shoulder, dir * 0.016, 0, 0, 0.035, opUpper);
+        addLimb(upperArm, `${side}UpperArm`, side, new THREE.CylinderGeometry(0.034, 0.027, 0.24, 18), 0, -0.12, 0, opUpper);
+
+        const foreArm = addJoint(`${side}ForeArm`, `${icon} ${isLeft ? '08' : '12'}. ${labelSide}手肘前臂`, side, upperArm, 0, -0.24, 0, 0.031, opFore);
+        addLimb(foreArm, `${side}ForeArm`, side, new THREE.CylinderGeometry(0.027, 0.021, 0.22, 18), 0, -0.11, 0, opFore);
+
+        const hand = addJoint(`${side}Hand`, `${icon} ${isLeft ? '09' : '13'}. ${labelSide}手掌`, side, foreArm, 0, -0.22, 0, 0.024, opFore);
+        addLimb(hand, `${side}Hand`, side, new THREE.BoxGeometry(0.022, 0.056, 0.052), 0, -0.03, 0, opFore);
+
+        // 掌心指示片
+        const palmIndicator = new THREE.Mesh(new THREE.BoxGeometry(0.007, 0.036, 0.026), mats.faceLine);
+        palmIndicator.position.set(-dir * 0.012, -0.03, 0.006);
+        hand.add(palmIndicator);
+        hand.userData.palmIndicator = palmIndicator;
+
+        // 5 指幾何群組 (拇指 + 4 根手指，支援手勢切換)
+        const fingerGroup = new THREE.Group();
+        fingerGroup.position.set(0, -0.056, 0);
+        hand.add(fingerGroup);
+
+        const fingers = [];
+        const zOffsets = [0.018, 0.006, -0.006, -0.018];
+        const lengths = [0.044, 0.050, 0.046, 0.036];
+        for (let i = 0; i < 4; i++) {
+          const fPivot = new THREE.Group();
+          fPivot.position.set(0, 0, zOffsets[i]);
+          const fMesh = addLimb(fPivot, `${side}Hand`, side, new THREE.BoxGeometry(0.011, lengths[i], 0.010), 0, -lengths[i] / 2, 0, opFore);
+          fMesh.userData.isFinger = true;
+          fingerGroup.add(fPivot);
+          fingers.push(fPivot);
+        }
+        // 大拇指
+        const thumbPivot = new THREE.Group();
+        thumbPivot.position.set(-dir * 0.006, 0.026, 0.028);
+        const tMesh = addLimb(thumbPivot, `${side}Hand`, side, new THREE.BoxGeometry(0.012, 0.036, 0.012), 0, -0.018, 0, opFore);
+        tMesh.userData.isFinger = true;
+        fingerGroup.add(thumbPivot);
+
+        handFingerGroups[side] = { fingers, thumb: thumbPivot, dir };
+      }
+      createArm(true);
+      createArm(false);
+
+      // --- 左右腿部 ---
+      function createLeg(isLeft) {
+        const side = isLeft ? 'left' : 'right';
+        const dir = isLeft ? 1 : -1;
+        const icon = isLeft ? '🔵' : '🟠';
+        const labelSide = isLeft ? '左' : '右';
+        const opThigh = isLeft ? 0x0055ff : 0x00ffaa;
+        const opShin = isLeft ? 0x5500ff : 0x00aaff;
+
+        const thigh = addJoint(`${side}Thigh`, `${icon} ${isLeft ? '14' : '17'}. ${labelSide}大腿`, side, pelvis, dir * 0.088, -0.05, 0, 0.042, opThigh);
+        addLimb(thigh, `${side}Thigh`, side, new THREE.CylinderGeometry(0.049, 0.036, 0.42, 20), 0, -0.21, 0, opThigh);
+
+        const shin = addJoint(`${side}Shin`, `${icon} ${isLeft ? '15' : '18'}. ${labelSide}膝蓋小腿`, side, thigh, 0, -0.42, 0, 0.036, opShin);
+        addLimb(shin, `${side}Shin`, side, new THREE.CylinderGeometry(0.036, 0.026, 0.40, 20), 0, -0.20, 0, opShin);
+
+        const foot = addJoint(`${side}Foot`, `${icon} ${isLeft ? '16' : '19'}. ${labelSide}腳掌`, side, shin, 0, -0.40, 0, 0.029, opShin);
+        addLimb(foot, `${side}Foot`, side, new THREE.BoxGeometry(0.068, 0.045, 0.175), 0, -0.025, 0.048, opShin);
+      }
+      createLeg(true);
+      createLeg(false);
+
+      // --- 4 個 IK 發光拖曳球 (左手掌、右手掌、左腳踝、右腳踝) ---
+      const ikSpecs = [
+        { key: 'leftHand', color: 0x00e5ff, label: '左手掌 (IK)' },
+        { key: 'rightHand', color: 0xff6e40, label: '右手掌 (IK)' },
+        { key: 'leftFoot', color: 0x2979ff, label: '左腳踝 (IK)' },
+        { key: 'rightFoot', color: 0xffab40, label: '右腳踝 (IK)' }
+      ];
+      ikSpecs.forEach((sp) => {
+        const hMesh = new THREE.Mesh(
+          new THREE.SphereGeometry(0.056, 18, 18),
+          new THREE.MeshBasicMaterial({ color: sp.color, transparent: true, opacity: 0.72, depthTest: false })
+        );
+        hMesh.renderOrder = 999;
+        hMesh.userData = { isIKHandle: true, ikKey: sp.key, charIdx, label: sp.label };
+        scene.add(hMesh);
+        ikHandles[sp.key] = hMesh;
+        allPickable.push(hMesh);
+      });
+
+      return {
+        charIdx, root, bodyRoot, joints, jointSpheres, limbMeshes,
+        pelvis, pelvisMesh, chestMesh, head, faceGuideGroup, chestCross, opFaceGroup,
+        handFingerGroups, ikHandles,
+        pyOffset: 0, activePoseId: 'apose', handPoses: { left: 'relax', right: 'relax' }
+      };
+    }
+
+    // 建立角色 A (預設顯示) 與 角色 B (雙人模式顯示)
+    characters.push(createCharacter(0));
+    characters.push(createCharacter(1));
+    characters[1].root.visible = false;
+    Object.values(characters[1].ikHandles).forEach((h) => { h.visible = false; });
+
+    let activeCharIdx = 0;
+    let duoEnabled = false;
+    const getActiveChar = () => characters[activeCharIdx];
+
+    // --- 道具節點 (綁定於場景或當前角色手部) ---
+    const propJoint = new THREE.Group();
+    propJoint.name = 'prop';
+    propJoint.position.set(0.34, 1.05, 0.28);
+    propJoint.userData = { label: '🗡️ 20. 場景/手持道具', side: 'prop' };
+    scene.add(propJoint);
+
+    const propSphere = new THREE.Mesh(new THREE.SphereGeometry(0.026, 16, 16), mats.joint.clone());
+    propSphere.userData = { jointName: 'prop', isProp: true };
+    propJoint.add(propSphere);
+    allPickable.push(propSphere);
+
+    const propMeshes = {
+      ball: new THREE.Mesh(new THREE.SphereGeometry(0.115, 24, 24), mats.prop),
+      sword: (() => {
+        const g = new THREE.Group();
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.78, 0.052), mats.prop);
+        blade.position.y = 0.44;
+        const guard = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.022, 0.04), mats.prop);
+        guard.position.y = 0.05;
+        const hilt = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.18, 12), mats.prop);
+        hilt.position.y = -0.05;
+        g.add(blade, guard, hilt);
+        return g;
+      })(),
+      greatsword: (() => {
+        const g = new THREE.Group();
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.032, 1.15, 0.13), mats.prop);
+        blade.position.y = 0.65;
+        const guard = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.035, 0.06), mats.prop);
+        guard.position.y = 0.08;
+        const hilt = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.28, 12), mats.prop);
+        hilt.position.y = -0.08;
+        g.add(blade, guard, hilt);
+        return g;
+      })(),
+      staff: (() => {
+        const g = new THREE.Group();
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.65, 14), mats.prop);
+        pole.position.y = 0.25;
+        const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.09, 0), mats.prop);
+        orb.position.y = 1.12;
+        g.add(pole, orb);
+        return g;
+      })(),
+      rifle: (() => {
+        const g = new THREE.Group();
+        const barrel = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.075, 0.85), mats.prop);
+        barrel.position.set(0, 0.02, 0.25);
+        const grip = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.14, 0.05), mats.prop);
+        grip.position.set(0, -0.06, 0);
+        grip.rotation.x = 0.25;
+        g.add(barrel, grip);
+        return g;
+      })(),
+      book: new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 0.28), mats.prop),
+      chair: new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.44, 0.42), new THREE.MeshStandardMaterial({ color: 0x5c6bc0, roughness: 0.5 }))
+    };
+
+    Object.values(propMeshes).forEach((obj) => {
+      obj.visible = false;
+      obj.traverse((child) => {
+        if (child.isMesh) {
+          child.castShadow = true;
+          child.userData.jointName = 'prop';
+          child.userData.isProp = true;
+          allPickable.push(child);
+        }
+      });
+      propJoint.add(obj);
+    });
+    propJoint.visible = false;
+
+    // ==========================================
+    // 4. 手勢控制 (自然 / 握拳 / 張開 / 指點 / 比耶)
+    // ==========================================
+    const degToRad = (d) => THREE.MathUtils.degToRad(d);
+    const radToDeg = (r) => Math.round(THREE.MathUtils.radToDeg(r));
+
+    function applyHandPose(char, side, poseName) {
+      const hg = char.handFingerGroups[side];
+      if (!hg) return;
+      char.handPoses[side] = poseName;
+      const d = hg.dir; // +1 left (palm faces -X), -1 right (palm faces +X)
+      const curlSign = -d; // curl fingers inward toward palm
+
+      hg.fingers.forEach((f, idx) => {
+        f.rotation.set(0, 0, 0);
+        if (poseName === 'relax') {
+          f.rotation.z = degToRad(curlSign * (22 + idx * 5));
+        } else if (poseName === 'fist') {
+          f.rotation.z = degToRad(curlSign * 102);
+        } else if (poseName === 'open') {
+          f.rotation.z = degToRad(curlSign * -8);
+          f.rotation.x = degToRad((1.5 - idx) * 11);
+        } else if (poseName === 'point') {
+          f.rotation.z = degToRad(curlSign * (idx === 0 ? 0 : 102));
+        } else if (poseName === 'peace') {
+          if (idx === 0) { f.rotation.z = 0; f.rotation.x = degToRad(16); }
+          else if (idx === 1) { f.rotation.z = 0; f.rotation.x = degToRad(-16); }
+          else { f.rotation.z = degToRad(curlSign * 102); }
+        }
+      });
+
+      if (poseName === 'fist') {
+        hg.thumb.rotation.set(degToRad(-25), 0, degToRad(curlSign * 58));
+      } else if (poseName === 'open') {
+        hg.thumb.rotation.set(degToRad(38), 0, degToRad(curlSign * -12));
+      } else {
+        hg.thumb.rotation.set(degToRad(18), 0, degToRad(curlSign * 20));
+      }
+    }
+
+    document.querySelectorAll('.hand-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const side = btn.dataset.side;
+        const pose = btn.dataset.pose;
+        document.querySelectorAll(`.hand-btn[data-side="${side}"]`).forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        applyHandPose(getActiveChar(), side, pose);
+      });
+    });
+
+    // ==========================================
+    // 5. 2-Bone Analytical IK 求解器 (直接拖曳手掌與腳踝!)
+    // ==========================================
+    let controlMode = 'ik'; // 'ik' | 'fk'
+    let activeIKKey = 'rightHand';
+
+    function syncIKHandles(char) {
+      char.root.updateMatrixWorld(true);
+      const tmp = new THREE.Vector3();
+      Object.entries(char.ikHandles).forEach(([k, handle]) => {
+        if (char.joints[k]) {
+          char.joints[k].getWorldPosition(tmp);
+          handle.position.copy(tmp);
+        }
+      });
+    }
+
+    function updateIKHandleVisibility() {
+      characters.forEach((c) => {
+        const show = (controlMode === 'ik') && gizmoVisible && c.root.visible && (c.charIdx === activeCharIdx);
+        Object.values(c.ikHandles).forEach((h) => { h.visible = show; });
+      });
+    }
+
+    function solveTwoBoneIK(char, ikKey) {
+      const isArm = ikKey === 'leftHand' || ikKey === 'rightHand';
+      const isLeft = ikKey.startsWith('left');
+      const dir = isLeft ? 1 : -1;
+
+      const upper = char.joints[isArm ? (isLeft ? 'leftUpperArm' : 'rightUpperArm') : (isLeft ? 'leftThigh' : 'rightThigh')];
+      const lower = char.joints[isArm ? (isLeft ? 'leftForeArm' : 'rightForeArm') : (isLeft ? 'leftShin' : 'rightShin')];
+      const end = char.joints[ikKey];
+      const handle = char.ikHandles[ikKey];
+
+      const parent = upper.parent;
+      parent.updateMatrixWorld(true);
+
+      const L1 = isArm ? 0.24 : 0.42 * upper.scale.y;
+      const L2 = isArm ? 0.22 : 0.40 * upper.scale.y;
+
+      const A = upper.position.clone();
+      const T = parent.worldToLocal(handle.position.clone());
+      const dVec = T.clone().sub(A);
+      let D = dVec.length();
+      const minD = Math.abs(L1 - L2) + 0.02;
+      const maxD = (L1 + L2) - 0.005;
+      D = THREE.MathUtils.clamp(D, minD, maxD);
+
+      const u = dVec.normalize();
+      const cosA = THREE.MathUtils.clamp((L1 * L1 + D * D - L2 * L2) / (2 * L1 * D), -1, 1);
+      const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+      const cosB = THREE.MathUtils.clamp((L1 * L1 + L2 * L2 - D * D) / (2 * L1 * L2), -1, 1);
+      const bendAngle = Math.PI - Math.acos(cosB);
+
+      // Pole vector in parent local space: elbows point back-out, knees point forward
+      const pole = isArm
+        ? new THREE.Vector3(dir * 0.38, -0.22, -0.90).normalize()
+        : new THREE.Vector3(dir * 0.12, 0.05, 1.0).normalize();
+
+      const n = pole.clone().addScaledVector(u, -pole.dot(u));
+      if (n.lengthSq() < 1e-5) n.set(0, 0, isArm ? -1 : 1);
+      else n.normalize();
+
+      // Middle joint B in parent local space
+      const B = A.clone().addScaledVector(u, L1 * cosA).addScaledVector(n, L1 * sinA);
+
+      // Local -Y of upper points along (B - A) => local +Y = -(B - A)
+      const yAxis = A.clone().sub(B).normalize();
+      // Vector from B to T projected perpendicular to yAxis gives bend plane
+      const toEnd = T.clone().sub(B);
+      let bendDir = toEnd.clone().addScaledVector(yAxis, -toEnd.dot(yAxis));
+      if (bendDir.lengthSq() < 1e-5) bendDir.copy(n).multiplyScalar(isArm ? -1 : 1);
+      else bendDir.normalize();
+
+      // Arm bends toward +Z (rx < 0); Leg bends toward -Z (rx > 0)
+      const zAxis = isArm ? bendDir : bendDir.clone().negate();
+      const xAxis = new THREE.Vector3().crossVectors(yAxis, zAxis).normalize();
+      zAxis.crossVectors(xAxis, yAxis).normalize();
+
+      const rotMat = new THREE.Matrix4().makeBasis(xAxis, yAxis, zAxis);
+      upper.rotation.setFromRotationMatrix(rotMat, 'XYZ');
+      lower.rotation.set(isArm ? -bendAngle : bendAngle, 0, 0);
+
+      // Keep handle snapped to reachable end effector
+      char.root.updateMatrixWorld(true);
+      const actualEnd = new THREE.Vector3();
+      end.getWorldPosition(actualEnd);
+      handle.position.copy(actualEnd);
+    }
+
+    // ==========================================
+    // 6. 視覺模式切換 (套用到所有角色)
+    // ==========================================
+    let currentVisualMode = 'ai_color';
+    let savedBgHex = '#10131a';
+
+    function applyVisualMode(mode) {
+      currentVisualMode = mode;
+      scene.background.set((mode === 'openpose' || mode === 'depth') ? '#000000' : savedBgHex);
+
+      characters.forEach((char) => {
+        const centerMat = char.charIdx === 0 ? mats.centerA : mats.centerB;
+        char.limbMeshes.forEach((m) => {
+          const side = m.userData.side;
+          if (mode === 'ai_color') {
+            m.material = side === 'left' ? mats.left : side === 'right' ? mats.right : centerMat;
+            m.scale.copy(m.userData.baseScale);
+            m.visible = true;
+          } else if (mode === 'openpose') {
+            m.material = new THREE.MeshBasicMaterial({ color: m.userData.openposeColor });
+            if (m.userData.jointName === 'head' || m.userData.isFinger) {
+              m.visible = false;
+            } else {
+              m.visible = true;
+              m.scale.set(m.userData.baseScale.x * 0.34, m.userData.baseScale.y, m.userData.baseScale.z * 0.34);
+            }
+          } else if (mode === 'mannequin') {
+            m.material = new THREE.MeshStandardMaterial({ color: char.charIdx === 0 ? 0xe6dccb : 0xd4d0dc, roughness: 0.46, metalness: 0.04 });
+            m.scale.copy(m.userData.baseScale);
+            m.visible = true;
+          } else if (mode === 'depth') {
+            m.material = depthShaderMat;
+            m.scale.copy(m.userData.baseScale);
+            m.visible = true;
+          }
+        });
+
+        char.jointSpheres.forEach((s) => {
+          if (mode === 'ai_color') s.material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25 });
+          else if (mode === 'openpose') s.material = new THREE.MeshBasicMaterial({ color: s.userData.openposeColor });
+          else if (mode === 'mannequin') s.material = new THREE.MeshStandardMaterial({ color: 0x3b4254, roughness: 0.38 });
+          else if (mode === 'depth') s.material = depthShaderMat;
+        });
+
+        const showGuides = mode === 'ai_color' || mode === 'mannequin';
+        char.faceGuideGroup.visible = showGuides;
+        char.chestCross.visible = showGuides;
+        char.opFaceGroup.visible = mode === 'openpose';
+        if (char.joints.leftHand.userData.palmIndicator) char.joints.leftHand.userData.palmIndicator.visible = showGuides;
+        if (char.joints.rightHand.userData.palmIndicator) char.joints.rightHand.userData.palmIndicator.visible = showGuides;
+      });
+    }
+
+    document.querySelectorAll('.mode-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.mode-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        applyVisualMode(btn.dataset.mode);
+      });
+    });
+
+    // ==========================================
+    // 7. 84 組精準驗證的預設姿勢庫 (含 7 組手部座標精調)
+    // ==========================================
+    const POSE_LIBRARY = [
+      // ==================== 1. 日常站姿 (12) ====================
+      { id: 'apose', cat: 'basic', name: '標準 A-Pose', rot: { leftUpperArm: [0,0,22], rightUpperArm: [0,0,-22], leftThigh: [0,0,4], rightThigh: [0,0,-4] } },
+      { id: 'tpose', cat: 'basic', name: '標準 T-Pose', rot: { leftUpperArm: [0,0,88], rightUpperArm: [0,0,-88], leftThigh: [0,0,2], rightThigh: [0,0,-2] } },
+      { id: 'stand_natural', cat: 'basic', name: '自然微側站姿', rot: { pelvis: [0,14,-4], waist: [0,-6,3], chest: [-2,-8,2], head: [2,10,-2], leftUpperArm: [6,0,10], leftForeArm: [-16,0,0], rightUpperArm: [-8,0,-12], rightForeArm: [-20,0,0], leftThigh: [-4,6,5], leftShin: [6,0,0], rightThigh: [8,-12,-6], rightShin: [16,0,0], rightFoot: [-8,0,0] } },
+      { id: 'confident_hips', cat: 'basic', name: '自信雙手插腰', rot: { pelvis: [0,10,-5], waist: [-3,-5,3], chest: [-5,-6,2], head: [3,8,-3], leftUpperArm: [12,-86,50], leftForeArm: [-78,0,0], leftHand: [0,0,-20], rightUpperArm: [12,86,-50], rightForeArm: [-78,0,0], rightHand: [0,0,20], leftThigh: [-5,8,8], rightThigh: [6,-12,-10], rightShin: [14,0,0] } },
+      { id: 'crossed_arms', cat: 'basic', name: '帥氣雙手抱胸', rot: { pelvis: [0,-12,4], waist: [0,6,-3], chest: [-5,8,-2], head: [4,-10,3], leftUpperArm: [-42,-74,18], leftForeArm: [-108,0,0], rightUpperArm: [-34,76,-18], rightForeArm: [-110,0,0], leftThigh: [6,6,7], leftShin: [12,0,0], rightThigh: [-4,-8,-7] } },
+      { id: 'hands_pocket', cat: 'basic', name: '雙手插口袋(酷)', rot: { pelvis: [-6,14,0], waist: [8,-6,0], chest: [8,-8,0], neck: [-6,6,0], head: [-4,8,4], leftUpperArm: [12,-28,16], leftForeArm: [-52,0,0], rightUpperArm: [12,28,-16], rightForeArm: [-52,0,0], leftThigh: [-8,8,6], leftShin: [8,0,0], rightThigh: [10,-12,-8], rightShin: [16,0,0] } },
+      { id: 'hands_behind', cat: 'basic', name: '雙手背後站姿', rot: { pelvis: [4,0,0], waist: [-2,0,0], chest: [-4,0,0], head: [6,8,-6], leftUpperArm: [26,-108,22], leftForeArm: [-84,0,0], rightUpperArm: [26,108,-22], rightForeArm: [-84,0,0], leftThigh: [0,6,4], rightThigh: [-4,-8,-4], rightShin: [8,0,0] } },
+      { id: 'look_back', cat: 'basic', name: '轉身回眸看鏡頭', rot: { pelvis: [0,138,0], waist: [0,-24,0], chest: [-4,-34,6], neck: [0,-34,0], head: [4,-40,6], leftUpperArm: [16,0,14], leftForeArm: [-24,0,0], rightUpperArm: [-14,0,-20], rightForeArm: [-36,0,0], leftThigh: [-10,0,6], leftShin: [16,0,0], rightThigh: [12,0,-6], rightShin: [10,0,0] } },
+      { id: 'wave_hello', cat: 'basic', name: '單手揮手打招呼', rot: { pelvis: [0,-8,-4], waist: [0,4,3], chest: [-4,6,3], head: [-2,4,-8], leftUpperArm: [6,0,12], leftForeArm: [-20,0,0], rightUpperArm: [-25,20,-138], rightForeArm: [-68,0,0], rightHand: [0,0,15], leftThigh: [-4,6,5], rightThigh: [6,-8,-6], rightShin: [12,0,0] } },
+      { id: 'cheer_both', cat: 'basic', name: '雙手高舉歡呼', rot: { pelvis: [-5,0,0], waist: [-6,0,0], chest: [-10,0,0], neck: [-10,0,0], head: [-10,0,0], leftUpperArm: [-152,0,28], leftForeArm: [-24,0,0], rightUpperArm: [-152,0,-28], rightForeArm: [-24,0,0], leftThigh: [-6,10,12], leftShin: [10,0,0], rightThigh: [-6,-10,-12], rightShin: [10,0,0] } },
+      { id: 'tired_slouch', cat: 'basic', name: '疲憊垂頭站姿', rot: { pelvis: [-6,0,0], waist: [14,0,0], chest: [18,0,0], neck: [22,0,0], head: [24,0,6], leftShoulder: [10,0,-8], leftUpperArm: [-18,0,8], leftForeArm: [-18,0,0], rightShoulder: [10,0,8], rightUpperArm: [-18,0,-8], rightForeArm: [-18,0,0], leftThigh: [-8,0,4], leftShin: [16,0,0], rightThigh: [-8,0,-4], rightShin: [16,0,0] } },
+      { id: 'lean_wall', cat: 'basic', name: '單腳重心斜靠牆', rot: { pelvis: [-10,16,-8], waist: [4,-8,6], chest: [4,-8,8], head: [6,12,-8], leftUpperArm: [10,-48,26], leftForeArm: [-88,0,0], rightUpperArm: [-12,18,-12], rightForeArm: [-28,0,0], leftThigh: [-6,8,4], leftShin: [6,0,0], rightThigh: [-38,-14,-6], rightShin: [76,0,0], rightFoot: [25,0,0] } },
+
+      // ==================== 2. 時尚與寫真 (10) ====================
+      { id: 'fashion_scurve', cat: 'fashion', name: '時尚 S 曲線插腰', rot: { pelvis: [4,18,-10], waist: [-6,-10,8], chest: [-8,-12,6], head: [4,14,-8], leftUpperArm: [12,-84,50], leftForeArm: [-78,0,0], rightUpperArm: [-12,0,-16], rightForeArm: [-26,0,0], leftThigh: [-10,12,2], leftShin: [10,0,0], rightThigh: [12,-10,-12], rightShin: [24,0,0], rightFoot: [16,0,0] } },
+      { id: 'hold_hat', cat: 'fashion', name: '優雅扶帽/遮陽', rot: { pelvis: [0,-10,4], waist: [-4,6,-3], chest: [-6,8,-3], head: [-8,-8,6], leftUpperArm: [-118,-28,45], leftForeArm: [-102,0,0], rightUpperArm: [8,0,-14], rightForeArm: [-24,0,0], leftThigh: [8,8,5], leftShin: [12,0,0], rightThigh: [-8,-10,-6], rightShin: [12,0,0] } },
+      { id: 'think_chin', cat: 'fashion', name: '單手托腮思考', rot: { pelvis: [0,8,-4], waist: [2,-4,2], chest: [2,-4,2], head: [8,6,-8], leftUpperArm: [-40,-58,12], leftForeArm: [-96,0,0], rightUpperArm: [-78,34,-18], rightForeArm: [-122,0,0], leftThigh: [-4,6,5], rightThigh: [6,-8,-6], rightShin: [12,0,0] } },
+      { id: 'reach_camera', cat: 'fashion', name: '伸手向鏡頭邀約', rot: { pelvis: [8,-16,0], waist: [6,10,0], chest: [8,16,0], neck: [-8,-10,0], head: [-8,-12,6], leftUpperArm: [18,0,22], leftForeArm: [-35,0,0], rightUpperArm: [-96,8,-8], rightForeArm: [-12,0,0], rightHand: [-22,0,0], leftThigh: [16,0,6], leftShin: [24,0,0], rightThigh: [-24,0,-6], rightShin: [24,0,0] } },
+      { id: 'touch_neck', cat: 'fashion', name: '單手摸後頸/撥髮', rot: { pelvis: [0,14,-6], waist: [-4,-8,4], chest: [-6,-10,4], head: [6,12,-10], leftUpperArm: [10,0,12], leftForeArm: [-22,0,0], rightUpperArm: [-128,44,-42], rightForeArm: [-118,0,0], leftThigh: [-6,8,6], rightThigh: [8,-12,-8], rightShin: [16,0,0] } },
+      { id: 'street_squat', cat: 'fashion', name: '潮流街拍酷蹲姿', rot: { pelvis: [16,12,0], waist: [18,-6,0], chest: [18,-6,0], neck: [-20,0,0], head: [-16,8,-6], leftUpperArm: [-46,-18,16], leftForeArm: [-65,0,0], rightUpperArm: [-52,20,-18], rightForeArm: [-55,0,0], leftThigh: [-116,16,18], leftShin: [128,0,0], leftFoot: [-14,0,0], rightThigh: [-108,-18,-16], rightShin: [124,0,0], rightFoot: [22,0,0] } },
+      { id: 'open_arms_wind', cat: 'fashion', name: '雙手展開迎風', rot: { pelvis: [-6,0,0], waist: [-10,0,0], chest: [-14,0,0], neck: [-18,0,0], head: [-20,0,4], leftUpperArm: [18,0,76], leftForeArm: [-18,0,0], rightUpperArm: [18,0,-76], rightForeArm: [-18,0,0], leftThigh: [-8,8,8], leftShin: [8,0,0], rightThigh: [12,-8,-8], rightShin: [18,0,0] } },
+      { id: 'model_walk', cat: 'fashion', name: '伸展台優雅走秀', rot: { pelvis: [0,-16,6], waist: [0,10,-4], chest: [-4,12,-3], head: [2,-8,2], leftUpperArm: [16,0,12], leftForeArm: [-18,0,0], rightUpperArm: [-18,0,-12], rightForeArm: [-24,0,0], leftThigh: [-26,4,-4], leftShin: [14,0,0], leftFoot: [12,0,0], rightThigh: [22,-4,4], rightShin: [28,0,0], rightFoot: [24,0,0] } },
+      { id: 'heart_hands', cat: 'fashion', name: '頭頂雙手大愛心', rot: { pelvis: [0,6,-4], waist: [-3,-3,2], chest: [-4,-3,2], head: [4,4,-8], leftUpperArm: [-158,-72,22], leftForeArm: [-82,0,0], rightUpperArm: [-158,72,-22], rightForeArm: [-82,0,0], leftThigh: [-4,6,5], rightThigh: [8,-8,-6], rightShin: [14,0,0] } },
+      { id: 'cold_lookdown', cat: 'fashion', name: '高冷俯視姿態', rot: { pelvis: [-4,-14,4], waist: [-4,8,-2], chest: [-6,10,-2], neck: [12,-6,0], head: [18,-10,4], leftUpperArm: [12,0,12], leftForeArm: [-18,0,0], rightUpperArm: [-32,48,-16], rightForeArm: [-92,0,0], leftThigh: [-6,8,6], rightThigh: [10,-10,-6], rightShin: [14,0,0] } },
+
+      // ==================== 3. 坐臥與休閒 (12) ====================
+      { id: 'sit_proper', cat: 'casual', name: '椅子端正坐姿', rot: { pelvis: [-4,0,0], waist: [4,0,0], chest: [4,0,0], head: [2,0,0], leftUpperArm: [-16,-12,10], leftForeArm: [-68,0,0], rightUpperArm: [-16,12,-10], rightForeArm: [-68,0,0], leftThigh: [-88,4,5], leftShin: [88,0,0], rightThigh: [-88,-4,-5], rightShin: [88,0,0] } },
+      { id: 'sit_chair', cat: 'casual', name: '椅子翹二郎腿', rot: { pelvis: [-8,6,0], waist: [8,-4,0], chest: [6,-4,0], head: [4,8,-4], leftUpperArm: [-18,-18,12], leftForeArm: [-64,0,0], rightUpperArm: [-24,22,-14], rightForeArm: [-72,0,0], leftThigh: [-86,4,4], leftShin: [86,0,0], rightThigh: [-104,-14,16], rightShin: [86,0,0], rightFoot: [18,0,0] } },
+      { id: 'sit_think', cat: 'casual', name: '坐姿托腮沉思', rot: { pelvis: [8,0,0], waist: [16,0,0], chest: [16,0,0], neck: [-10,0,0], head: [-6,8,-6], leftUpperArm: [-52,-12,10], leftForeArm: [-68,0,0], rightUpperArm: [-68,18,-14], rightForeArm: [-114,0,0], leftThigh: [-88,10,12], leftShin: [92,0,0], rightThigh: [-88,-10,-12], rightShin: [92,0,0] } },
+      { id: 'sit_boss', cat: 'casual', name: '霸氣後仰坐姿', rot: { pelvis: [-18,0,0], waist: [-6,0,0], chest: [-6,0,0], neck: [12,0,0], head: [14,6,4], leftUpperArm: [-20,-18,34], leftForeArm: [-72,0,0], rightUpperArm: [-20,18,-34], rightForeArm: [-72,0,0], leftThigh: [-76,18,22], leftShin: [74,0,0], rightThigh: [-76,-18,-22], rightShin: [74,0,0] } },
+      { id: 'sit_hug_knees', cat: 'casual', name: '地板坐姿抱膝', rot: { pelvis: [-16,0,0], waist: [22,0,0], chest: [22,0,0], neck: [-12,0,0], head: [-6,6,-4], leftUpperArm: [-62,-32,14], leftForeArm: [-88,0,0], rightUpperArm: [-62,32,-14], rightForeArm: [-88,0,0], leftThigh: [-118,6,6], leftShin: [128,0,0], leftFoot: [14,0,0], rightThigh: [-118,-6,-6], rightShin: [128,0,0], rightFoot: [14,0,0] } },
+      { id: 'sit_cross_leg', cat: 'casual', name: '隨興盤腿坐姿', rot: { pelvis: [-8,0,0], waist: [6,0,0], chest: [6,0,0], head: [2,0,0], leftUpperArm: [-16,-14,22], leftForeArm: [-48,0,0], rightUpperArm: [-16,14,-22], rightForeArm: [-48,0,0], leftThigh: [-76,46,42], leftShin: [118,0,0], rightThigh: [-76,-46,-42], rightShin: [118,0,0] } },
+      { id: 'sit_w_cute', cat: 'casual', name: '少女鴨子坐(W坐)', rot: { pelvis: [6,0,0], waist: [-4,0,0], chest: [-4,0,0], head: [4,8,-8], leftUpperArm: [-18,-18,16], leftForeArm: [-48,0,0], rightUpperArm: [-18,18,-16], rightForeArm: [-48,0,0], leftThigh: [-76,-28,14], leftShin: [134,0,0], leftFoot: [38,0,0], rightThigh: [-76,28,-14], rightShin: [134,0,0], rightFoot: [38,0,0] } },
+      { id: 'sit_mermaid', cat: 'casual', name: '地板側坐(美人魚)', rot: { pelvis: [-8,18,10], waist: [6,-10,-6], chest: [4,-10,-6], head: [4,8,6], leftUpperArm: [18,0,28], leftForeArm: [-16,0,0], rightUpperArm: [-24,22,-18], rightForeArm: [-52,0,0], leftThigh: [-78,34,26], leftShin: [122,0,0], rightThigh: [-62,28,-14], rightShin: [124,0,0] } },
+      { id: 'kneel_one', cat: 'casual', name: '單膝下跪待命', rot: { pelvis: [8,0,0], waist: [-4,0,0], chest: [-4,0,0], head: [-4,0,0], leftUpperArm: [-32,-20,12], leftForeArm: [-62,0,0], rightUpperArm: [10,0,-14], rightForeArm: [-24,0,0], leftThigh: [-88,0,6], leftShin: [88,0,0], rightThigh: [4,0,-6], rightShin: [92,0,0], rightFoot: [40,0,0] } },
+      { id: 'kneel_seiza', cat: 'casual', name: '日式雙膝正座', rot: { pelvis: [2,0,0], waist: [-2,0,0], chest: [-2,0,0], head: [4,0,0], leftUpperArm: [-14,-20,10], leftForeArm: [-60,0,0], rightUpperArm: [-14,20,-10], rightForeArm: [-60,0,0], leftThigh: [-6,0,4], leftShin: [138,0,0], leftFoot: [42,0,0], rightThigh: [-6,0,-4], rightShin: [138,0,0], rightFoot: [42,0,0] } },
+      { id: 'side_recline', cat: 'casual', name: '貴妃側臥撐頭', rot: { pelvis: [0,0,78], waist: [0,0,-18], chest: [0,0,-22], neck: [0,0,-16], head: [0,14,-10], leftUpperArm: [-12,-14,16], leftForeArm: [-38,0,0], rightUpperArm: [-16,18,-102], rightForeArm: [-102,0,0], leftThigh: [-32,0,10], leftShin: [54,0,0], rightThigh: [-14,0,-8], rightShin: [34,0,0] } },
+      { id: 'lie_back_relax', cat: 'casual', name: '仰躺枕手放鬆', rot: { pelvis: [-88,0,0], waist: [4,0,0], chest: [6,0,0], neck: [12,0,0], head: [14,8,0], leftUpperArm: [-138,-38,52], leftForeArm: [-112,0,0], rightUpperArm: [-138,38,-52], rightForeArm: [-112,0,0], leftThigh: [-48,10,12], leftShin: [88,0,0], rightThigh: [-10,-6,-8], rightShin: [16,0,0] } },
+
+      // ==================== 4. 運動與球類 (12) ====================
+      { id: 'sprint_run', cat: 'sports', name: '全力衝刺奔跑', rot: { pelvis: [20,-16,0], waist: [10,14,0], chest: [14,20,0], neck: [-16,-12,0], head: [-14,-10,0], leftUpperArm: [-68,0,10], leftForeArm: [-96,0,0], rightUpperArm: [54,0,-10], rightForeArm: [-86,0,0], leftThigh: [42,0,4], leftShin: [84,0,0], leftFoot: [26,0,0], rightThigh: [-62,0,-4], rightShin: [36,0,0], rightFoot: [-14,0,0] } },
+      { id: 'light_jog', cat: 'sports', name: '輕快慢跑姿態', rot: { pelvis: [10,-10,0], waist: [4,8,0], chest: [6,10,0], head: [-6,-8,0], leftUpperArm: [-36,0,10], leftForeArm: [-88,0,0], rightUpperArm: [32,0,-10], rightForeArm: [-82,0,0], leftThigh: [24,0,4], leftShin: [54,0,0], rightThigh: [-38,0,-4], rightShin: [34,0,0] } },
+      { id: 'vb_receive', cat: 'sports', name: '排球低手接球', rot: { pelvis: [24,0,0], waist: [16,0,0], chest: [14,0,0], neck: [-24,0,0], head: [-20,0,0], leftShoulder: [-12,-14,6], leftUpperArm: [-56,-14,-12], leftForeArm: [-8,0,0], rightShoulder: [-12,14,-6], rightUpperArm: [-56,14,12], rightForeArm: [-8,0,0], leftThigh: [-56,16,18], leftShin: [78,0,0], leftFoot: [-22,0,0], rightThigh: [-56,-16,-18], rightShin: [78,0,0], rightFoot: [-22,0,0] } },
+      { id: 'vb_spike', cat: 'sports', name: '排球躍起扣殺', pyOffset: 0.36, rot: { pelvis: [-14,-22,0], waist: [-14,-12,0], chest: [-18,-16,0], neck: [-10,18,0], head: [-14,14,0], leftUpperArm: [-108,-12,24], leftForeArm: [-32,0,0], rightShoulder: [18,0,-24], rightUpperArm: [-152,24,-42], rightForeArm: [-72,0,0], leftThigh: [24,0,6], leftShin: [72,0,0], leftFoot: [30,0,0], rightThigh: [34,0,-6], rightShin: [86,0,0], rightFoot: [35,0,0] } },
+      { id: 'vb_toss', cat: 'sports', name: '排球舉球托球', rot: { pelvis: [-6,0,0], waist: [-8,0,0], chest: [-14,0,0], neck: [-24,0,0], head: [-22,0,0], leftUpperArm: [-128,-28,24], leftForeArm: [-68,0,0], leftHand: [-36,0,0], rightUpperArm: [-128,28,-24], rightForeArm: [-68,0,0], rightHand: [-36,0,0], leftThigh: [-28,6,8], leftShin: [48,0,0], leftFoot: [-18,0,0], rightThigh: [-14,-6,-8], rightShin: [30,0,0], rightFoot: [-14,0,0] } },
+      { id: 'vb_serve', cat: 'sports', name: '排球發球拋球瞄準', rot: { pelvis: [0,-18,0], waist: [0,-10,0], chest: [-6,-14,0], head: [-14,22,0], leftUpperArm: [-96,0,10], leftForeArm: [-18,0,0], rightUpperArm: [-48,24,-68], rightForeArm: [-88,0,0], leftThigh: [-24,8,6], leftShin: [28,0,0], rightThigh: [18,-8,-6], rightShin: [22,0,0] } },
+      { id: 'vb_dive', cat: 'sports', name: '排球魚躍撲救', pyOffset: 0.05, rot: { pelvis: [74,0,0], waist: [-14,0,0], chest: [-18,0,0], neck: [-32,0,0], head: [-26,0,0], leftUpperArm: [-138,-14,18], leftForeArm: [-14,0,0], rightUpperArm: [-138,14,-18], rightForeArm: [-14,0,0], leftThigh: [18,0,8], leftShin: [36,0,0], leftFoot: [35,0,0], rightThigh: [10,0,-8], rightShin: [24,0,0], rightFoot: [35,0,0] } },
+      { id: 'bball_dribble', cat: 'sports', name: '籃球運球突破', rot: { pelvis: [26,-16,0], waist: [14,10,0], chest: [14,12,0], neck: [-26,-8,0], head: [-22,-8,0], leftUpperArm: [-44,-22,38], leftForeArm: [-68,0,0], rightUpperArm: [-52,12,-28], rightForeArm: [-58,0,0], rightHand: [32,0,0], leftThigh: [-58,14,14], leftShin: [68,0,0], leftFoot: [-12,0,0], rightThigh: [28,-12,-14], rightShin: [48,0,0], rightFoot: [24,0,0] } },
+      { id: 'bball_shot', cat: 'sports', name: '籃球跳投出手', pyOffset: 0.32, rot: { pelvis: [-6,10,0], waist: [-6,-4,0], chest: [-8,-6,0], head: [-16,0,0], leftUpperArm: [-118,-22,14], leftForeArm: [-72,0,0], rightUpperArm: [-138,12,-12], rightForeArm: [-54,0,0], rightHand: [-42,0,0], leftThigh: [-10,0,6], leftShin: [22,0,0], leftFoot: [28,0,0], rightThigh: [12,0,-6], rightShin: [28,0,0], rightFoot: [28,0,0] } },
+      { id: 'soccer_kick', cat: 'sports', name: '足球起腳射門', rot: { pelvis: [8,24,-14], waist: [6,-12,8], chest: [8,-16,10], head: [10,-8,-6], leftUpperArm: [-28,0,58], leftForeArm: [-42,0,0], rightUpperArm: [24,0,-48], rightForeArm: [-54,0,0], leftThigh: [-16,6,8], leftShin: [24,0,0], rightThigh: [-76,-16,-14], rightShin: [26,0,0], rightFoot: [42,0,0] } },
+      { id: 'baseball_swing', cat: 'sports', name: '棒球全力揮棒', rot: { pelvis: [10,36,0], waist: [6,22,0], chest: [6,28,0], neck: [-6,-34,0], head: [-4,-38,0], leftUpperArm: [-68,-44,32], leftForeArm: [-78,0,0], rightUpperArm: [-64,34,-26], rightForeArm: [-88,0,0], leftThigh: [-24,18,14], leftShin: [32,0,0], rightThigh: [14,-20,-16], rightShin: [26,0,0] } },
+      { id: 'yoga_tree', cat: 'sports', name: '瑜伽樹式平衡', rot: { pelvis: [0,0,0], waist: [0,0,0], chest: [-2,0,0], head: [0,0,0], leftUpperArm: [-152,-18,22], leftForeArm: [-36,0,0], rightUpperArm: [-152,18,-22], rightForeArm: [-36,0,0], leftThigh: [0,0,2], leftShin: [0,0,0], rightThigh: [-52,-54,-38], rightShin: [118,0,0], rightFoot: [35,0,0] } },
+
+      // ==================== 5. 武術與格鬥 (10) ====================
+      { id: 'boxing_guard', cat: 'combat', name: '拳擊防禦架勢', rot: { pelvis: [8,-28,0], waist: [6,12,0], chest: [10,16,0], neck: [-8,10,0], head: [6,12,0], leftUpperArm: [-58,-28,14], leftForeArm: [-112,0,0], rightUpperArm: [-48,34,-14], rightForeArm: [-122,0,0], leftThigh: [-32,14,12], leftShin: [40,0,0], rightThigh: [22,-16,-14], rightShin: [32,0,0] } },
+      { id: 'heavy_punch', cat: 'combat', name: '重拳出擊(右直拳)', rot: { pelvis: [12,-34,0], waist: [8,24,0], chest: [12,42,0], neck: [-10,-24,0], head: [-8,-24,0], leftUpperArm: [32,0,34], leftForeArm: [-104,0,0], rightShoulder: [-20,18,0], rightUpperArm: [-86,12,-8], rightForeArm: [-6,0,0], leftThigh: [-48,22,12], leftShin: [54,0,0], rightThigh: [32,-16,-12], rightShin: [28,0,0] } },
+      { id: 'uppercut', cat: 'combat', name: '爆發上鉤拳', rot: { pelvis: [14,-26,8], waist: [6,18,-6], chest: [-4,28,-8], head: [-10,-16,6], leftUpperArm: [24,0,28], leftForeArm: [-96,0,0], rightUpperArm: [-112,24,-12], rightForeArm: [-92,0,0], leftThigh: [-44,16,12], leftShin: [52,0,0], rightThigh: [20,-14,-14], rightShin: [42,0,0] } },
+      { id: 'high_kick', cat: 'combat', name: '凌空高段迴旋踢', rot: { pelvis: [-12,56,-28], waist: [8,-22,14], chest: [10,-28,16], head: [0,-34,-12], leftUpperArm: [-44,-22,42], leftForeArm: [-86,0,0], rightUpperArm: [24,20,-54], rightForeArm: [-68,0,0], leftThigh: [8,0,16], leftShin: [16,0,0], rightThigh: [-116,22,-42], rightShin: [10,0,0], rightFoot: [36,0,0] } },
+      { id: 'flying_kick', cat: 'combat', name: '飛踢必殺技', pyOffset: 0.42, rot: { pelvis: [-42,18,0], waist: [18,-10,0], chest: [22,-12,0], neck: [12,0,0], head: [14,0,0], leftUpperArm: [32,0,48], leftForeArm: [-68,0,0], rightUpperArm: [-52,20,-24], rightForeArm: [-78,0,0], leftThigh: [-76,10,12], leftShin: [118,0,0], rightThigh: [-94,0,-6], rightShin: [8,0,0], rightFoot: [-24,0,0] } },
+      { id: 'side_kick', cat: 'combat', name: '強力側踢(SideKick)', rot: { pelvis: [0,72,-34], waist: [0,-18,18], chest: [0,-24,18], head: [0,-42,-10], leftUpperArm: [-36,-32,26], leftForeArm: [-96,0,0], rightUpperArm: [-24,28,-48], rightForeArm: [-86,0,0], leftThigh: [0,0,28], leftShin: [10,0,0], rightThigh: [-18,0,-92], rightShin: [6,0,0], rightFoot: [-18,0,0] } },
+      { id: 'kungfu_stance', cat: 'combat', name: '中國功夫起手式', rot: { pelvis: [12,-38,0], waist: [4,16,0], chest: [4,18,0], head: [-4,24,0], leftUpperArm: [-76,-12,24], leftForeArm: [-24,0,0], leftHand: [-46,0,0], rightUpperArm: [24,26,-36], rightForeArm: [-106,0,0], leftThigh: [-58,24,20], leftShin: [66,0,0], rightThigh: [18,-22,-22], rightShin: [32,0,0] } },
+      { id: 'cross_block', cat: 'combat', name: '雙臂交叉格擋', rot: { pelvis: [14,0,0], waist: [10,0,0], chest: [12,0,0], head: [-8,0,0], leftUpperArm: [-84,-42,16], leftForeArm: [-108,0,0], rightUpperArm: [-84,42,-16], rightForeArm: [-108,0,0], leftThigh: [-42,12,14], leftShin: [52,0,0], rightThigh: [18,-10,-14], rightShin: [32,0,0] } },
+      { id: 'matrix_dodge', cat: 'combat', name: '極限後仰閃避', rot: { pelvis: [-34,0,0], waist: [-26,0,0], chest: [-28,0,0], neck: [36,0,0], head: [32,0,0], leftUpperArm: [-22,0,64], leftForeArm: [-36,0,0], rightUpperArm: [-22,0,-64], rightForeArm: [-36,0,0], leftThigh: [-24,8,12], leftShin: [76,0,0], rightThigh: [-44,-8,-12], rightShin: [86,0,0] } },
+      { id: 'hit_knockback', cat: 'combat', name: '受擊後仰倒飛', pyOffset: 0.25, rot: { pelvis: [-48,14,12], waist: [-18,-8,-6], chest: [-22,-10,-6], neck: [-20,0,0], head: [-24,10,8], leftUpperArm: [-52,0,68], leftForeArm: [-28,0,0], rightUpperArm: [-62,0,-74], rightForeArm: [-24,0,0], leftThigh: [-38,10,16], leftShin: [56,0,0], leftFoot: [32,0,0], rightThigh: [-18,-10,-14], rightShin: [42,0,0], rightFoot: [32,0,0] } },
+
+      // ==================== 6. 武器與奇幻 (10) ====================
+      { id: 'sword_ready', cat: 'weapon', name: '單手劍架勢', rot: { pelvis: [10,-26,0], waist: [4,14,0], chest: [6,18,0], head: [-6,-12,0], leftUpperArm: [24,0,34], leftForeArm: [-44,0,0], rightUpperArm: [-64,20,-18], rightForeArm: [-58,0,0], leftThigh: [-42,16,14], leftShin: [48,0,0], rightThigh: [26,-16,-14], rightShin: [26,0,0] } },
+      { id: 'sword_slash', cat: 'weapon', name: '雙手大劍斬擊', rot: { pelvis: [12,-28,0], waist: [8,16,0], chest: [8,24,0], head: [-6,-18,0], leftUpperArm: [-68,-44,18], leftForeArm: [-56,0,0], rightUpperArm: [-72,22,-14], rightForeArm: [-58,0,0], leftThigh: [-44,18,12], leftShin: [50,0,0], rightThigh: [26,-16,-12], rightShin: [26,0,0] } },
+      { id: 'iaido_draw', cat: 'weapon', name: '居合拔刀起手式', rot: { pelvis: [24,-22,0], waist: [18,10,0], chest: [16,14,0], neck: [-22,-8,0], head: [-18,-10,0], leftUpperArm: [-36,-32,12], leftForeArm: [-84,0,0], rightUpperArm: [-42,46,-14], rightForeArm: [-96,0,0], leftThigh: [-64,18,16], leftShin: [74,0,0], rightThigh: [28,-18,-18], rightShin: [52,0,0] } },
+      { id: 'dual_blades', cat: 'weapon', name: '雙刀流交錯架勢', rot: { pelvis: [14,0,0], waist: [8,0,0], chest: [10,0,0], head: [-10,0,0], leftUpperArm: [-38,-18,52], leftForeArm: [-56,0,0], rightUpperArm: [28,22,-48], rightForeArm: [-64,0,0], leftThigh: [-48,18,18], leftShin: [58,0,0], rightThigh: [22,-18,-18], rightShin: [34,0,0] } },
+      { id: 'archery_draw', cat: 'weapon', name: '拉弓射箭(滿弓)', rot: { pelvis: [0,-72,0], waist: [0,-8,0], chest: [-4,-8,0], neck: [0,42,0], head: [0,42,0], leftUpperArm: [-4,0,88], leftForeArm: [-6,0,0], rightUpperArm: [-22,22,-78], rightForeArm: [-112,0,0], leftThigh: [-8,14,16], leftShin: [12,0,0], rightThigh: [8,-14,-16], rightShin: [12,0,0] } },
+      { id: 'spear_thrust', cat: 'weapon', name: '長槍突刺衝鋒', rot: { pelvis: [18,-38,0], waist: [10,18,0], chest: [12,24,0], head: [-12,-14,0], leftUpperArm: [-86,-16,14], leftForeArm: [-24,0,0], rightUpperArm: [34,26,-36], rightForeArm: [-92,0,0], leftThigh: [-58,20,14], leftShin: [64,0,0], rightThigh: [38,-16,-14], rightShin: [22,0,0] } },
+      { id: 'pistol_aim', cat: 'weapon', name: '雙手握槍瞄準', rot: { pelvis: [8,-14,0], waist: [6,8,0], chest: [6,10,0], head: [-4,-6,4], leftUpperArm: [-84,-26,8], leftForeArm: [-24,0,0], rightUpperArm: [-86,20,-8], rightForeArm: [-18,0,0], leftThigh: [-24,10,12], leftShin: [30,0,0], rightThigh: [16,-10,-12], rightShin: [22,0,0] } },
+      { id: 'rifle_aim', cat: 'weapon', name: '步槍立姿射擊', rot: { pelvis: [8,-32,0], waist: [6,12,0], chest: [6,14,0], head: [4,14,10], leftUpperArm: [-78,-34,14], leftForeArm: [-48,0,0], rightUpperArm: [-52,24,-34], rightForeArm: [-112,0,0], leftThigh: [-28,14,12], leftShin: [34,0,0], rightThigh: [18,-14,-14], rightShin: [24,0,0] } },
+      { id: 'mage_cast', cat: 'weapon', name: '魔法師詠唱施法', rot: { pelvis: [-4,-14,0], waist: [-6,8,0], chest: [-8,12,0], head: [-8,-8,0], leftUpperArm: [-118,-12,26], leftForeArm: [-28,0,0], leftHand: [-28,0,0], rightUpperArm: [-48,24,-18], rightForeArm: [-78,0,0], leftThigh: [-16,8,8], leftShin: [22,0,0], rightThigh: [16,-10,-8], rightShin: [24,0,0] } },
+      { id: 'magic_awaken', cat: 'weapon', name: '漂浮魔法覺醒', pyOffset: 0.34, rot: { pelvis: [-10,0,0], waist: [-12,0,0], chest: [-16,0,0], neck: [-16,0,0], head: [-20,0,0], leftUpperArm: [-56,-18,52], leftForeArm: [-36,0,0], leftHand: [-26,0,0], rightUpperArm: [-56,18,-52], rightForeArm: [-36,0,0], rightHand: [-26,0,0], leftThigh: [16,0,8], leftShin: [46,0,0], leftFoot: [36,0,0], rightThigh: [-22,0,-8], rightShin: [68,0,0], rightFoot: [36,0,0] } },
+
+      // ==================== 7. 動感與英雄 (10) ====================
+      { id: 'hero_land', cat: 'action', name: '超級英雄落地', rot: { pelvis: [28,-14,0], waist: [18,8,0], chest: [20,12,0], neck: [-34,-12,0], head: [-28,-8,0], leftUpperArm: [34,0,34], leftForeArm: [-36,0,0], rightUpperArm: [-46,16,-12], rightForeArm: [-22,0,0], leftThigh: [-88,18,18], leftShin: [96,0,0], leftFoot: [-10,0,0], rightThigh: [26,-14,-12], rightShin: [94,0,0], rightFoot: [36,0,0] } },
+      { id: 'big_jump', cat: 'action', name: '空中躍起大跳躍', pyOffset: 0.42, rot: { pelvis: [-12,0,0], waist: [-10,0,0], chest: [-12,0,0], head: [-14,0,0], leftUpperArm: [-138,0,28], leftForeArm: [-36,0,0], rightUpperArm: [28,0,-34], rightForeArm: [-68,0,0], leftThigh: [-68,8,10], leftShin: [108,0,0], leftFoot: [32,0,0], rightThigh: [34,0,-8], rightShin: [74,0,0], rightFoot: [36,0,0] } },
+      { id: 'parkour_vault', cat: 'action', name: '跑酷單手撐躍', pyOffset: 0.30, rot: { pelvis: [24,22,-26], waist: [10,-10,12], chest: [12,-14,14], head: [-18,0,-10], leftUpperArm: [-74,0,32], leftForeArm: [-12,0,0], rightUpperArm: [28,0,-58], rightForeArm: [-48,0,0], leftThigh: [-78,12,18], leftShin: [112,0,0], rightThigh: [-48,-14,-18], rightShin: [92,0,0] } },
+      { id: 'slide_tackle', cat: 'action', name: '疾速滑鏟突進', rot: { pelvis: [-48,16,0], waist: [22,-8,0], chest: [22,-10,0], neck: [12,0,0], head: [14,0,0], leftUpperArm: [28,0,38], leftForeArm: [-24,0,0], rightUpperArm: [-44,18,-28], rightForeArm: [-68,0,0], leftThigh: [-42,0,8], leftShin: [12,0,0], leftFoot: [-18,0,0], rightThigh: [-62,-24,-22], rightShin: [122,0,0] } },
+      { id: 'super_fly', cat: 'action', name: '極速俯衝飛行', pyOffset: 0.45, rot: { pelvis: [76,0,0], waist: [-12,0,0], chest: [-16,0,0], neck: [-32,0,0], head: [-28,0,0], leftUpperArm: [22,0,22], leftForeArm: [-32,0,0], rightUpperArm: [-158,0,-10], rightForeArm: [-8,0,0], leftThigh: [14,0,6], leftShin: [22,0,0], leftFoot: [38,0,0], rightThigh: [-24,0,-6], rightShin: [54,0,0], rightFoot: [38,0,0] } },
+      { id: 'boss_hover', cat: 'action', name: '懸浮降臨(Boss氣場)', pyOffset: 0.36, rot: { pelvis: [-8,10,0], waist: [-6,-4,0], chest: [-8,-6,0], neck: [14,0,0], head: [18,0,0], leftUpperArm: [12,0,34], leftForeArm: [-24,0,0], rightUpperArm: [12,0,-34], rightForeArm: [-24,0,0], leftThigh: [-10,8,8], leftShin: [26,0,0], leftFoot: [34,0,0], rightThigh: [14,-8,-8], rightShin: [48,0,0], rightFoot: [34,0,0] } },
+      { id: 'energy_beam', cat: 'action', name: '雙手衝擊波發射', rot: { pelvis: [16,-18,0], waist: [10,12,0], chest: [12,18,0], neck: [-14,-12,0], head: [-12,-12,0], leftUpperArm: [-88,-32,-10], leftForeArm: [-14,0,0], leftHand: [-68,0,0], rightUpperArm: [-88,32,10], rightForeArm: [-14,0,0], rightHand: [-68,0,0], leftThigh: [-48,14,16], leftShin: [56,0,0], rightThigh: [28,-14,-16], rightShin: [32,0,0] } },
+      { id: 'power_charge', cat: 'action', name: '雙拳蓄力爆氣', rot: { pelvis: [14,0,0], waist: [-6,0,0], chest: [-10,0,0], neck: [-18,0,0], head: [-20,0,0], leftUpperArm: [24,-24,42], leftForeArm: [-96,0,0], rightUpperArm: [24,24,-42], rightForeArm: [-96,0,0], leftThigh: [-42,16,22], leftShin: [52,0,0], rightThigh: [-42,-16,-22], rightShin: [52,0,0] } },
+      { id: 'kneel_despair', cat: 'action', name: '跪地吶喊/悲鳴', rot: { pelvis: [-10,0,0], waist: [-14,0,0], chest: [-18,0,0], neck: [-28,0,0], head: [-32,0,0], leftUpperArm: [18,0,42], leftForeArm: [-76,0,0], rightUpperArm: [18,0,-42], rightForeArm: [-76,0,0], leftThigh: [-10,8,12], leftShin: [122,0,0], leftFoot: [38,0,0], rightThigh: [-10,-8,-12], rightShin: [122,0,0], rightFoot: [38,0,0] } },
+      { id: 'getup_floor', cat: 'action', name: '倒地單手支撐起身', rot: { pelvis: [-36,-18,16], waist: [18,10,-8], chest: [20,12,-8], head: [-14,-12,8], leftUpperArm: [28,0,36], leftForeArm: [-12,0,0], rightUpperArm: [-68,14,-18], rightForeArm: [-24,0,0], leftThigh: [-68,18,22], leftShin: [112,0,0], rightThigh: [-24,-10,-16], rightShin: [48,0,0] } },
+
+      // ==================== 8. 可愛與二次元 (8) ====================
+      { id: 'idol_jump', cat: 'cute', name: '偶像舞台單腳跳', pyOffset: 0.24, rot: { pelvis: [-6,12,-6], waist: [-6,-6,4], chest: [-8,-8,4], head: [-6,8,-10], leftUpperArm: [-138,0,34], leftForeArm: [-36,0,0], rightUpperArm: [-42,26,-38], rightForeArm: [-96,0,0], leftThigh: [-18,6,8], leftShin: [32,0,0], leftFoot: [32,0,0], rightThigh: [14,-10,-12], rightShin: [108,0,0], rightFoot: [36,0,0] } },
+      { id: 'shy_pigeon', cat: 'cute', name: '害羞內八雙手合十', rot: { pelvis: [6,0,0], waist: [4,0,0], chest: [6,0,0], head: [12,8,-10], leftUpperArm: [-28,-36,12], leftForeArm: [-88,0,0], rightUpperArm: [-28,36,-12], rightForeArm: [-88,0,0], leftThigh: [-6,-18,6], leftShin: [14,0,0], rightThigh: [-6,18,-6], rightShin: [14,0,0] } },
+      { id: 'surprised_hands', cat: 'cute', name: '驚訝雙手舉起', rot: { pelvis: [-8,0,0], waist: [-6,0,0], chest: [-8,0,0], head: [-6,0,6], leftUpperArm: [-68,-14,44], leftForeArm: [-96,0,0], rightUpperArm: [-68,14,-44], rightForeArm: [-96,0,0], leftThigh: [-12,8,10], leftShin: [22,0,0], rightThigh: [14,-8,-10], rightShin: [24,0,0] } },
+      { id: 'genki_cheer', cat: 'cute', name: '元氣握拳加油', rot: { pelvis: [0,-10,5], waist: [-4,6,-4], chest: [-6,8,-4], head: [-4,-8,10], leftUpperArm: [14,0,22], leftForeArm: [-42,0,0], rightUpperArm: [-128,16,-24], rightForeArm: [-76,0,0], leftThigh: [-10,8,8], leftShin: [14,0,0], rightThigh: [10,-10,-10], rightShin: [28,0,0], rightFoot: [22,0,0] } },
+      { id: 'cute_lean_forward', cat: 'cute', name: '雙手背後微傾賣萌', rot: { pelvis: [18,0,0], waist: [10,0,0], chest: [8,0,0], neck: [-18,0,0], head: [-14,8,-12], leftUpperArm: [28,-104,22], leftForeArm: [-80,0,0], rightUpperArm: [28,104,-22], rightForeArm: [-80,0,0], leftThigh: [-18,-10,6], leftShin: [22,0,0], rightThigh: [-18,10,-6], rightShin: [22,0,0] } },
+      { id: 'victory_legup', cat: 'cute', name: '勝利姿勢單腳翹起', rot: { pelvis: [0,12,-6], waist: [-4,-6,4], chest: [-6,-6,4], head: [2,10,-10], leftUpperArm: [12,-82,48], leftForeArm: [-78,0,0], rightUpperArm: [-112,24,-34], rightForeArm: [-82,0,0], leftThigh: [-4,4,4], leftShin: [6,0,0], rightThigh: [14,-8,-10], rightShin: [96,0,0], rightFoot: [36,0,0] } },
+      { id: 'magical_girl', cat: 'cute', name: '魔法少女變身定格', rot: { pelvis: [-4,-16,8], waist: [-6,10,-6], chest: [-8,12,-6], head: [-4,-10,12], leftUpperArm: [-142,-16,32], leftForeArm: [-28,0,0], rightUpperArm: [-48,38,-22], rightForeArm: [-92,0,0], leftThigh: [-10,10,6], leftShin: [12,0,0], rightThigh: [10,-16,-14], rightShin: [72,0,0], rightFoot: [34,0,0] } },
+      { id: 'neko_paw', cat: 'cute', name: '貓爪可愛招手', rot: { pelvis: [4,8,-4], waist: [2,-4,2], chest: [2,-4,2], head: [6,6,-12], leftUpperArm: [-52,-32,16], leftForeArm: [-118,0,0], leftHand: [48,0,0], rightUpperArm: [-62,32,-18], rightForeArm: [-118,0,0], rightHand: [48,0,0], leftThigh: [-6,-12,6], leftShin: [12,0,0], rightThigh: [6,12,-6], rightShin: [24,0,0], rightFoot: [18,0,0] } }
+    ];
+
+    document.getElementById('pose-count-badge').textContent = `${POSE_LIBRARY.length} Poses`;
+
+    // ==========================================
+    // 8. 姿勢套用、上下半身混搭、貼地與 Undo/Redo
+    // ==========================================
+    const UPPER_JOINTS = new Set(['waist','chest','neck','head','leftShoulder','leftUpperArm','leftForeArm','leftHand','rightShoulder','rightUpperArm','rightForeArm','rightHand']);
+    const LOWER_JOINTS = new Set(['pelvis','leftThigh','leftShin','leftFoot','rightThigh','rightShin','rightFoot']);
+
+    let currentCategory = 'basic';
+    let applyScope = 'all';
+    let autoGround = true;
+    let useJointLimits = true;
+    let favorites = new Set();
+
+    try {
+      const savedFavs = JSON.parse(localStorage.getItem('ai_pose_favs') || '[]');
+      if (Array.isArray(savedFavs)) favorites = new Set(savedFavs);
+    } catch (_) {}
+
+    function saveFavorites() {
+      try { localStorage.setItem('ai_pose_favs', JSON.stringify([...favorites])); } catch (_) {}
+    }
+
+    const historyStack = [];
+    let historyIdx = -1;
+    const btnUndo = document.getElementById('btn-undo');
+    const btnRedo = document.getElementById('btn-redo');
+
+    function captureSnapshot() {
+      return {
+        activeCharIdx,
+        chars: characters.map((c) => {
+          const rot = {};
+          Object.keys(c.joints).forEach((k) => {
+            const r = c.joints[k].rotation;
+            rot[k] = [r.x, r.y, r.z];
+          });
+          return { rot, pyOffset: c.pyOffset };
+        })
+      };
+    }
+
+    function pushHistory() {
+      const snap = captureSnapshot();
+      historyStack.splice(historyIdx + 1);
+      historyStack.push(snap);
+      if (historyStack.length > 40) historyStack.shift();
+      historyIdx = historyStack.length - 1;
+      btnUndo.disabled = historyIdx <= 0;
+      btnRedo.disabled = historyIdx >= historyStack.length - 1;
+    }
+
+    function restoreSnapshot(snap) {
+      snap.chars.forEach((sc, idx) => {
+        const c = characters[idx];
+        Object.entries(sc.rot).forEach(([k, arr]) => {
+          if (c.joints[k]) c.joints[k].rotation.set(arr[0], arr[1], arr[2]);
+        });
+        c.pyOffset = sc.pyOffset;
+        updateGroundPosition(c);
+        syncIKHandles(c);
+      });
+      syncUIWithSelectedJoint();
+    }
+
+    btnUndo.addEventListener('click', () => {
+      if (historyIdx > 0) {
+        historyIdx--;
+        restoreSnapshot(historyStack[historyIdx]);
+        btnUndo.disabled = historyIdx <= 0;
+        btnRedo.disabled = historyIdx >= historyStack.length - 1;
+      }
+    });
+
+    btnRedo.addEventListener('click', () => {
+      if (historyIdx < historyStack.length - 1) {
+        historyIdx++;
+        restoreSnapshot(historyStack[historyIdx]);
+        btnUndo.disabled = historyIdx <= 0;
+        btnRedo.disabled = historyIdx >= historyStack.length - 1;
+      }
+    });
+
+    let animTarget = null;
+    let animStart = null;
+    let animChar = null;
+    let animStartTime = 0;
+    const ANIM_DURATION = 240;
+
+    const _groundBox = new THREE.Box3();
+    function updateGroundPosition(char = getActiveChar()) {
+      const manualOffset = char.pyOffset || 0;
+      if (!autoGround) {
+        char.pelvis.position.y = 0.92 + manualOffset;
+        return;
+      }
+      char.bodyRoot.updateMatrixWorld(true);
+      _groundBox.setFromObject(char.bodyRoot);
+      if (isFinite(_groundBox.min.y)) {
+        char.pelvis.position.y += (0 - _groundBox.min.y) + manualOffset;
+      }
+    }
+
+    function applyPose(poseObj, instant = false, char = getActiveChar()) {
+      char.activePoseId = poseObj.id || char.activePoseId;
+      const startState = {};
+      const targetState = {};
+
+      Object.keys(char.joints).forEach((k) => {
+        if (applyScope === 'upper' && !UPPER_JOINTS.has(k)) return;
+        if (applyScope === 'lower' && !LOWER_JOINTS.has(k)) return;
+        const cur = char.joints[k].rotation;
+        startState[k] = [cur.x, cur.y, cur.z];
+        const r = (poseObj.rot && poseObj.rot[k]) || [0, 0, 0];
+        targetState[k] = [degToRad(r[0]), degToRad(r[1]), degToRad(r[2])];
+      });
+
+      const targetPy = (applyScope === 'upper')
+        ? char.pyOffset
+        : (poseObj.pyOffset !== undefined ? poseObj.pyOffset : 0);
+
+      if (instant) {
+        Object.entries(targetState).forEach(([k, v]) => char.joints[k].rotation.set(v[0], v[1], v[2]));
+        char.pyOffset = targetPy;
+        if (char === getActiveChar()) {
+          document.getElementById('sl-py').value = targetPy;
+          document.getElementById('lbl-py').textContent = `${targetPy.toFixed(2)}m`;
+        }
+        updateGroundPosition(char);
+        syncIKHandles(char);
+        syncUIWithSelectedJoint();
+        pushHistory();
+      } else {
+        animChar = char;
+        animStart = { rot: startState, py: char.pyOffset };
+        animTarget = { rot: targetState, py: targetPy };
+        animStartTime = performance.now();
+      }
+    }
+
+    // 姿勢清單渲染
+    const poseContainer = document.getElementById('pose-buttons-container');
+    const poseSearch = document.getElementById('pose-search');
+    const visibleCountEl = document.getElementById('visible-pose-count');
+
+    function renderPoseButtons() {
+      const q = poseSearch.value.trim().toLowerCase();
+      const filtered = POSE_LIBRARY.filter((p) => {
+        if (q) return p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q);
+        if (currentCategory === 'all') return true;
+        if (currentCategory === 'fav') return favorites.has(p.id);
+        return p.cat === currentCategory;
+      });
+
+      visibleCountEl.textContent = `${filtered.length} 項`;
+      poseContainer.innerHTML = '';
+
+      if (filtered.length === 0) {
+        const empty = document.createElement('div');
+        empty.style.cssText = 'grid-column:1/-1;text-align:center;color:var(--text-muted);font-size:11.5px;padding:16px 4px;';
+        empty.textContent = currentCategory === 'fav' ? '尚未收藏姿勢，點 ★ 即可加入' : '找不到符合的姿勢';
+        poseContainer.appendChild(empty);
+        return;
+      }
+
+      const activeId = getActiveChar().activePoseId;
+      filtered.forEach((p) => {
+        const item = document.createElement('div');
+        item.className = `pose-item${p.id === activeId ? ' active' : ''}`;
+
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'pose-name';
+        nameSpan.textContent = p.name;
+        nameSpan.title = p.name;
+
+        const star = document.createElement('span');
+        star.className = `fav-star${favorites.has(p.id) ? ' starred' : ''}`;
+        star.textContent = favorites.has(p.id) ? '★' : '☆';
+        star.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          if (favorites.has(p.id)) favorites.delete(p.id);
+          else favorites.add(p.id);
+          saveFavorites();
+          renderPoseButtons();
+        });
+
+        item.appendChild(nameSpan);
+        item.appendChild(star);
+        item.addEventListener('click', () => {
+          applyPose(p, false);
+          renderPoseButtons();
+        });
+        poseContainer.appendChild(item);
+      });
+    }
+
+    document.querySelectorAll('.cat-tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('.cat-tab').forEach((t) => t.classList.remove('active'));
+        tab.classList.add('active');
+        currentCategory = tab.dataset.cat;
+        poseSearch.value = '';
+        renderPoseButtons();
+      });
+    });
+
+    poseSearch.addEventListener('input', renderPoseButtons);
+
+    document.querySelectorAll('.scope-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.scope-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        applyScope = btn.dataset.scope;
+        showToast(applyScope === 'all' ? '套用範圍：全身' : applyScope === 'upper' ? '套用範圍：僅上半身（可混搭下半身）' : '套用範圍：僅下半身（可混搭上半身）');
+      });
+    });
+
+    // ==========================================
+    // 9. TransformControls、IK/FK 切換與雙人模式控制
+    // ==========================================
+    const JOINT_LIMITS = {
+      leftForeArm: { x: [-150, 0], y: [-90, 90], z: [-15, 15] },
+      rightForeArm: { x: [-150, 0], y: [-90, 90], z: [-15, 15] },
+      leftShin: { x: [0, 150], y: [-20, 20], z: [-10, 10] },
+      rightShin: { x: [0, 150], y: [-20, 20], z: [-10, 10] },
+      head: { x: [-55, 65], y: [-75, 75], z: [-40, 40] },
+      neck: { x: [-45, 50], y: [-50, 50], z: [-35, 35] }
+    };
+
+    function clampJointRotation(char, key) {
+      if (!useJointLimits || !JOINT_LIMITS[key] || !char.joints[key]) return;
+      const lim = JOINT_LIMITS[key];
+      const r = char.joints[key].rotation;
+      r.x = THREE.MathUtils.clamp(r.x, degToRad(lim.x[0]), degToRad(lim.x[1]));
+      r.y = THREE.MathUtils.clamp(r.y, degToRad(lim.y[0]), degToRad(lim.y[1]));
+      r.z = THREE.MathUtils.clamp(r.z, degToRad(lim.z[0]), degToRad(lim.z[1]));
+    }
+
+    const transformControl = new TransformControls(camera, renderer.domElement);
+    transformControl.setSize(0.75);
+    scene.add(transformControl);
+
+    transformControl.addEventListener('dragging-changed', (e) => {
+      orbit.enabled = !e.value;
+      if (!e.value) {
+        syncIKHandles(getActiveChar());
+        pushHistory();
+      }
+    });
+
+    const jointSelect = document.getElementById('joint-select');
+    Object.keys(characters[0].joints).forEach((k) => {
+      const opt = document.createElement('option');
+      opt.value = k;
+      opt.textContent = characters[0].joints[k].userData.label;
+      jointSelect.appendChild(opt);
+    });
+    const propOpt = document.createElement('option');
+    propOpt.value = 'prop';
+    propOpt.textContent = propJoint.userData.label;
+    jointSelect.appendChild(propOpt);
+
+    let selectedJointKey = 'rightUpperArm';
+    let gizmoVisible = true;
+
+    const btnModeIK = document.getElementById('btn-mode-ik');
+    const btnModeFK = document.getElementById('btn-mode-fk');
+    const ikHintEl = document.getElementById('ik-hint');
+
+    function setControlMode(mode) {
+      controlMode = mode;
+      btnModeIK.classList.toggle('ik-active', mode === 'ik');
+      btnModeFK.classList.toggle('active', mode === 'fk');
+      ikHintEl.style.display = mode === 'ik' ? 'block' : 'none';
+      updateIKHandleVisibility();
+      if (mode === 'ik') {
+        selectIKHandle(activeIKKey);
+      } else {
+        selectJoint(selectedJointKey);
+      }
+    }
+
+    btnModeIK.addEventListener('click', () => setControlMode('ik'));
+    btnModeFK.addEventListener('click', () => setControlMode('fk'));
+
+    function selectIKHandle(ikKey) {
+      activeIKKey = ikKey;
+      const char = getActiveChar();
+      const handle = char.ikHandles[ikKey];
+      document.getElementById('current-joint-badge').textContent = handle.userData.label;
+      syncIKHandles(char);
+      if (gizmoVisible) {
+        transformControl.attach(handle);
+        transformControl.setMode('translate');
+        transformControl.setSpace('world');
+      } else {
+        transformControl.detach();
+      }
+    }
+
+    function selectJoint(key) {
+      selectedJointKey = key;
+      jointSelect.value = key;
+      const char = getActiveChar();
+      const targetObj = key === 'prop' ? propJoint : char.joints[key];
+      if (!targetObj) return;
+
+      const lbl = targetObj.userData.label || key;
+      document.getElementById('current-joint-badge').textContent = lbl.replace(/^[^\s]+\s\d+\.\s/, '');
+
+      characters.forEach((c) => {
+        c.jointSpheres.forEach((s) => {
+          s.scale.setScalar((c === char && s.userData.jointName === key && controlMode === 'fk') ? 1.38 : 1.0);
+        });
+      });
+
+      if (gizmoVisible && targetObj.visible && (controlMode === 'fk' || key === 'prop')) {
+        transformControl.attach(targetObj);
+        transformControl.setMode(key === 'prop' ? 'translate' : 'rotate');
+        transformControl.setSpace(key === 'prop' ? 'world' : 'local');
+      } else if (controlMode === 'fk') {
+        transformControl.detach();
+      }
+      syncUIWithSelectedJoint();
+    }
+
+    const slRx = document.getElementById('sl-rx');
+    const slRy = document.getElementById('sl-ry');
+    const slRz = document.getElementById('sl-rz');
+    const slPy = document.getElementById('sl-py');
+
+    function syncUIWithSelectedJoint() {
+      const char = getActiveChar();
+      const j = selectedJointKey === 'prop' ? propJoint : char.joints[selectedJointKey];
+      if (!j) return;
+      const rx = radToDeg(j.rotation.x);
+      const ry = radToDeg(j.rotation.y);
+      const rz = radToDeg(j.rotation.z);
+      slRx.value = rx; slRy.value = ry; slRz.value = rz;
+      document.getElementById('lbl-rx').textContent = `${rx}°`;
+      document.getElementById('lbl-ry').textContent = `${ry}°`;
+      document.getElementById('lbl-rz').textContent = `${rz}°`;
+      slPy.value = char.pyOffset;
+      document.getElementById('lbl-py').textContent = `${char.pyOffset.toFixed(2)}m`;
+
+      // Sync hand gesture UI
+      ['left', 'right'].forEach((side) => {
+        const curH = char.handPoses[side];
+        document.querySelectorAll(`.hand-btn[data-side="${side}"]`).forEach((b) => {
+          b.classList.toggle('active', b.dataset.pose === curH);
+        });
+      });
+
+      // Sync duo pos sliders
+      document.getElementById('char-pos-x').value = char.root.position.x;
+      document.getElementById('val-cx').textContent = `${char.root.position.x.toFixed(2)}m`;
+      document.getElementById('char-pos-z').value = char.root.position.z;
+      document.getElementById('val-cz').textContent = `${char.root.position.z.toFixed(2)}m`;
+      const ryDeg = radToDeg(char.root.rotation.y);
+      document.getElementById('char-rot-y').value = ryDeg;
+      document.getElementById('val-crot').textContent = `${ryDeg}°`;
+    }
+
+    transformControl.addEventListener('change', () => {
+      if (!transformControl.dragging) return;
+      const char = getActiveChar();
+      if (controlMode === 'ik' && transformControl.object && transformControl.object.userData.isIKHandle) {
+        solveTwoBoneIK(char, transformControl.object.userData.ikKey);
+        updateGroundPosition(char);
+        syncUIWithSelectedJoint();
+      } else if (selectedJointKey !== 'prop') {
+        clampJointRotation(char, selectedJointKey);
+        updateGroundPosition(char);
+        syncIKHandles(char);
+        syncUIWithSelectedJoint();
+      }
+    });
+
+    [slRx, slRy, slRz].forEach((sl) => {
+      sl.addEventListener('input', () => {
+        const char = getActiveChar();
+        const j = selectedJointKey === 'prop' ? propJoint : char.joints[selectedJointKey];
+        if (!j) return;
+        j.rotation.set(degToRad(slRx.value), degToRad(slRy.value), degToRad(slRz.value));
+        if (selectedJointKey !== 'prop') {
+          clampJointRotation(char, selectedJointKey);
+          updateGroundPosition(char);
+          syncIKHandles(char);
+        }
+        syncUIWithSelectedJoint();
+      });
+      sl.addEventListener('change', pushHistory);
+    });
+
+    slPy.addEventListener('input', () => {
+      const char = getActiveChar();
+      char.pyOffset = parseFloat(slPy.value) || 0;
+      document.getElementById('lbl-py').textContent = `${char.pyOffset.toFixed(2)}m`;
+      updateGroundPosition(char);
+      syncIKHandles(char);
+    });
+    slPy.addEventListener('change', pushHistory);
+
+    jointSelect.addEventListener('change', (e) => {
+      if (e.target.value !== 'prop' && controlMode === 'ik') setControlMode('fk');
+      selectJoint(e.target.value);
+    });
+
+    document.getElementById('btn-joint-limits').addEventListener('click', (e) => {
+      useJointLimits = !useJointLimits;
+      e.currentTarget.classList.toggle('active', useJointLimits);
+      e.currentTarget.textContent = `防反折:${useJointLimits ? '開' : '關'}`;
+    });
+
+    // 點擊 3D 物件 (支援 IK 發光球、角色 A/B 自動切換、道具)
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let downPt = { x: 0, y: 0 };
+
+    renderer.domElement.addEventListener('pointerdown', (e) => { downPt = { x: e.clientX, y: e.clientY }; });
+    renderer.domElement.addEventListener('pointerup', (e) => {
+      if (Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y) > 5) return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+
+      const hits = raycaster.intersectObjects(allPickable, false).filter((h) => {
+        let obj = h.object;
+        while (obj) { if (!obj.visible) return false; obj = obj.parent; }
+        return true;
+      });
+      if (hits.length === 0) return;
+
+      // 優先檢查是否點到 IK 拖曳球
+      const ikHit = hits.find((h) => h.object.userData.isIKHandle);
+      if (ikHit && controlMode === 'ik') {
+        selectCharacter(ikHit.object.userData.charIdx);
+        selectIKHandle(ikHit.object.userData.ikKey);
+        return;
+      }
+
+      const hit = hits[0].object;
+      if (hit.userData.isProp) {
+        selectJoint('prop');
+        return;
+      }
+      if (hit.userData.jointName) {
+        if (hit.userData.charIdx !== undefined && hit.userData.charIdx !== activeCharIdx) {
+          selectCharacter(hit.userData.charIdx);
+        }
+        if (controlMode === 'fk') selectJoint(hit.userData.jointName);
+        else {
+          // IK 模式下點手臂/腿可快捷選中對應端點
+          const jn = hit.userData.jointName;
+          if (jn.startsWith('left') && (jn.includes('Arm') || jn.includes('Hand'))) selectIKHandle('leftHand');
+          else if (jn.startsWith('right') && (jn.includes('Arm') || jn.includes('Hand'))) selectIKHandle('rightHand');
+          else if (jn.startsWith('left') && (jn.includes('Thigh') || jn.includes('Shin') || jn.includes('Foot'))) selectIKHandle('leftFoot');
+          else if (jn.startsWith('right') && (jn.includes('Thigh') || jn.includes('Shin') || jn.includes('Foot'))) selectIKHandle('rightFoot');
+          else {
+            setControlMode('fk');
+            selectJoint(jn);
+          }
+        }
+      }
+    });
+
+    // --- 雙人模式切換 ---
+    const duoPanel = document.getElementById('duo-panel');
+    const btnToggleDuo = document.getElementById('btn-toggle-duo');
+
+    function selectCharacter(idx) {
+      activeCharIdx = idx;
+      document.querySelectorAll('.char-sel-btn').forEach((b) => {
+        b.classList.toggle('active', parseInt(b.dataset.char, 10) === idx);
+      });
+      document.getElementById('active-char-label').textContent = `目前控制：角色 ${idx === 0 ? 'A' : 'B'}`;
+      updateIKHandleVisibility();
+      if (controlMode === 'ik') selectIKHandle(activeIKKey);
+      else selectJoint(selectedJointKey);
+      renderPoseButtons();
+    }
+
+    btnToggleDuo.addEventListener('click', () => {
+      duoEnabled = !duoEnabled;
+      btnToggleDuo.classList.toggle('duo-active', duoEnabled);
+      duoPanel.classList.toggle('visible', duoEnabled);
+      characters[1].root.visible = duoEnabled;
+      if (duoEnabled) {
+        characters[0].root.position.set(-0.45, 0, 0);
+        characters[0].root.rotation.y = degToRad(25);
+        characters[1].root.position.set(0.45, 0, 0);
+        characters[1].root.rotation.y = degToRad(-25);
+        applyPose(POSE_LIBRARY.find((p) => p.id === 'confident_hips'), true, characters[1]);
+        showToast('已開啟雙人模式！可直接點擊角色 A 或 B 切換控制');
+      } else {
+        characters[0].root.position.set(0, 0, 0);
+        characters[0].root.rotation.y = 0;
+        selectCharacter(0);
+        showToast('已切回單人模式');
+      }
+      characters.forEach((c) => syncIKHandles(c));
+      updateIKHandleVisibility();
+      syncUIWithSelectedJoint();
+    });
+
+    document.querySelectorAll('.char-sel-btn').forEach((btn) => {
+      btn.addEventListener('click', () => selectCharacter(parseInt(btn.dataset.char, 10)));
+    });
+
+    document.querySelectorAll('.duo-preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.duo;
+        if (mode === 'face') {
+          characters[0].root.position.set(-0.55, 0, 0); characters[0].root.rotation.y = degToRad(90);
+          characters[1].root.position.set(0.55, 0, 0);  characters[1].root.rotation.y = degToRad(-90);
+        } else if (mode === 'side') {
+          characters[0].root.position.set(-0.36, 0, 0); characters[0].root.rotation.y = degToRad(12);
+          characters[1].root.position.set(0.36, 0, 0);  characters[1].root.rotation.y = degToRad(-12);
+        } else if (mode === 'back') {
+          characters[0].root.position.set(-0.22, 0, 0); characters[0].root.rotation.y = degToRad(-90);
+          characters[1].root.position.set(0.22, 0, 0);  characters[1].root.rotation.y = degToRad(90);
+        }
+        characters.forEach((c) => syncIKHandles(c));
+        syncUIWithSelectedJoint();
+      });
+    });
+
+    ['char-pos-x', 'char-pos-z', 'char-rot-y'].forEach((id) => {
+      document.getElementById(id).addEventListener('input', () => {
+        const c = getActiveChar();
+        c.root.position.x = parseFloat(document.getElementById('char-pos-x').value);
+        c.root.position.z = parseFloat(document.getElementById('char-pos-z').value);
+        c.root.rotation.y = degToRad(parseFloat(document.getElementById('char-rot-y').value));
+        syncIKHandles(c);
+        syncUIWithSelectedJoint();
+      });
+    });
+
+    // 快捷鍵
+    window.addEventListener('keydown', (e) => {
+      if (document.activeElement === poseSearch) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) btnRedo.click(); else btnUndo.click();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        btnRedo.click();
+      } else if (e.code === 'Space') {
+        e.preventDefault();
+        document.getElementById('toggle-gizmo').click();
+      } else if (e.key === 'r' || e.key === 'R') {
+        transformControl.setMode('rotate');
+      } else if (e.key === 't' || e.key === 'T') {
+        transformControl.setMode('translate');
+      }
+    });
+
+    // ==========================================
+    // 10. 重置、鏡像、道具、身形、描圖參考圖
+    // ==========================================
+    document.getElementById('btn-reset-joint').addEventListener('click', () => {
+      const char = getActiveChar();
+      const j = selectedJointKey === 'prop' ? propJoint : char.joints[selectedJointKey];
+      if (!j) return;
+      j.rotation.set(0, 0, 0);
+      updateGroundPosition(char);
+      syncIKHandles(char);
+      syncUIWithSelectedJoint();
+      pushHistory();
+    });
+
+    document.getElementById('btn-copy-lr').addEventListener('click', () => {
+      const char = getActiveChar();
+      let other = null;
+      if (selectedJointKey.startsWith('left')) other = selectedJointKey.replace('left', 'right');
+      else if (selectedJointKey.startsWith('right')) other = selectedJointKey.replace('right', 'left');
+      if (other && char.joints[other]) {
+        const r = char.joints[selectedJointKey].rotation;
+        char.joints[other].rotation.set(r.x, -r.y, -r.z);
+        updateGroundPosition(char);
+        syncIKHandles(char);
+        pushHistory();
+        showToast('已對稱複製到另一側');
+      } else {
+        showToast('此關節為中軸部位，無對稱側');
+      }
+    });
+
+    document.getElementById('btn-flip-pose').addEventListener('click', () => {
+      const char = getActiveChar();
+      ['Shoulder','UpperArm','ForeArm','Hand','Thigh','Shin','Foot'].forEach((p) => {
+        const L = char.joints[`left${p}`].rotation.clone();
+        const R = char.joints[`right${p}`].rotation.clone();
+        char.joints[`left${p}`].rotation.set(R.x, -R.y, -R.z);
+        char.joints[`right${p}`].rotation.set(L.x, -L.y, -L.z);
+      });
+      ['pelvis','waist','chest','neck','head'].forEach((c) => {
+        const r = char.joints[c].rotation;
+        char.joints[c].rotation.set(r.x, -r.y, -r.z);
+      });
+      updateGroundPosition(char);
+      syncIKHandles(char);
+      syncUIWithSelectedJoint();
+      pushHistory();
+      showToast('已執行左右鏡像翻轉');
+    });
+
+    document.getElementById('btn-auto-ground').addEventListener('click', (e) => {
+      autoGround = !autoGround;
+      e.currentTarget.classList.toggle('active', autoGround);
+      e.currentTarget.textContent = `🧲 自動貼地: ${autoGround ? '開' : '關'}`;
+      characters.forEach((c) => { updateGroundPosition(c); syncIKHandles(c); });
+    });
+
+    // 道具
+    const propAttachSelect = document.getElementById('prop-attach');
+    function updatePropParent() {
+      const char = getActiveChar();
+      const mode = propAttachSelect.value;
+      if (mode === 'rightHand') {
+        char.joints.rightHand.add(propJoint);
+        propJoint.position.set(0, -0.05, 0.03);
+        propJoint.rotation.set(Math.PI / 2, 0, 0);
+      } else if (mode === 'leftHand') {
+        char.joints.leftHand.add(propJoint);
+        propJoint.position.set(0, -0.05, 0.03);
+        propJoint.rotation.set(Math.PI / 2, 0, 0);
+      } else {
+        scene.add(propJoint);
+        propJoint.position.set(0.34, 1.05, 0.28);
+        propJoint.rotation.set(0, 0, 0);
+      }
+    }
+    propAttachSelect.addEventListener('change', updatePropParent);
+
+    document.querySelectorAll('.prop-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.prop-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        const p = btn.dataset.prop;
+        propJoint.visible = p !== 'none';
+        Object.entries(propMeshes).forEach(([k, m]) => { m.visible = (k === p); });
+        if (p === 'chair') {
+          propAttachSelect.value = 'free';
+          scene.add(propJoint);
+          propJoint.position.set(getActiveChar().root.position.x, 0.22, getActiveChar().root.position.z - 0.04);
+          propJoint.rotation.set(0, 0, 0);
+        }
+        if (p !== 'none') selectJoint('prop');
+      });
+    });
+
+    // 體型預設
+    const BODY_PRESETS = {
+      std:    { head: 1.0,  shoulder: 1.0,  leg: 1.0,  chestScale: 1.0,  hipScale: 1.0 },
+      female: { head: 0.96, shoulder: 0.84, leg: 1.06, chestScale: 0.88, hipScale: 1.06 },
+      male:   { head: 0.94, shoulder: 1.24, leg: 1.04, chestScale: 1.16, hipScale: 0.96 },
+      anime:  { head: 1.08, shoulder: 0.88, leg: 1.18, chestScale: 0.90, hipScale: 0.95 },
+      chibi:  { head: 1.65, shoulder: 0.82, leg: 0.68, chestScale: 0.85, hipScale: 0.92 }
+    };
+
+    const bodyHead = document.getElementById('body-head');
+    const bodyShoulder = document.getElementById('body-shoulder');
+    const bodyLeg = document.getElementById('body-leg');
+
+    function updateBodyProportions(chestScale = 1.0, hipScale = 1.0) {
+      const char = getActiveChar();
+      const hs = parseFloat(bodyHead.value);
+      const ss = parseFloat(bodyShoulder.value);
+      const ls = parseFloat(bodyLeg.value);
+      document.getElementById('val-head').textContent = `${hs.toFixed(2)}x`;
+      document.getElementById('val-shoulder').textContent = `${ss.toFixed(2)}x`;
+      document.getElementById('val-leg').textContent = `${ls.toFixed(2)}x`;
+
+      char.head.scale.setScalar(hs);
+      char.joints.leftShoulder.position.x = 0.145 * ss;
+      char.joints.rightShoulder.position.x = -0.145 * ss;
+      char.joints.leftThigh.scale.y = ls;
+      char.joints.rightThigh.scale.y = ls;
+      char.chestMesh.scale.x = chestScale;
+      char.pelvisMesh.scale.x = hipScale;
+      updateGroundPosition(char);
+      syncIKHandles(char);
+    }
+
+    document.querySelectorAll('.body-preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.body-preset-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        const pr = BODY_PRESETS[btn.dataset.preset];
+        bodyHead.value = pr.head; bodyShoulder.value = pr.shoulder; bodyLeg.value = pr.leg;
+        updateBodyProportions(pr.chestScale, pr.hipScale);
+      });
+    });
+
+    [bodyHead, bodyShoulder, bodyLeg].forEach((el) => el.addEventListener('input', () => updateBodyProportions()));
+    document.getElementById('btn-reset-body').addEventListener('click', () => {
+      document.querySelector('.body-preset-btn[data-preset="std"]').click();
+    });
+
+    // 參考圖描圖疊層
+    const refOverlay = document.getElementById('ref-overlay');
+    const refImg = document.getElementById('ref-img');
+    const fileRef = document.getElementById('file-ref');
+    const slRefOp = document.getElementById('sl-ref-op');
+
+    document.getElementById('btn-upload-ref').addEventListener('click', () => fileRef.click());
+    fileRef.addEventListener('change', (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        refImg.src = ev.target.result;
+        refOverlay.style.display = 'flex';
+        showToast('已載入參考底圖！可調整透明度並照圖拖曳木偶');
+      };
+      reader.readAsDataURL(f);
+    });
+    document.getElementById('btn-clear-ref').addEventListener('click', () => {
+      refOverlay.style.display = 'none';
+      refImg.removeAttribute('src');
+      fileRef.value = '';
+      showToast('已清除參考底圖');
+    });
+    slRefOp.addEventListener('input', () => {
+      const v = parseInt(slRefOp.value, 10);
+      document.getElementById('lbl-ref-op').textContent = `${v}%`;
+      refImg.style.opacity = v / 100;
+    });
+
+    // ==========================================
+    // 11. 相機、光影、畫幅與 PNG / 批次匯出
+    // ==========================================
+    function setCam(x, y, z, tx = 0, ty = 0.92, tz = 0) {
+      camera.position.set(x, y, z);
+      orbit.target.set(tx, ty, tz);
+      orbit.update();
+    }
+    document.getElementById('cam-front').addEventListener('click', () => setCam(0, 1.0, 3.25));
+    document.getElementById('cam-threeq').addEventListener('click', () => setCam(1.95, 1.1, 2.55));
+    document.getElementById('cam-left').addEventListener('click', () => setCam(3.25, 1.0, 0));
+    document.getElementById('cam-right').addEventListener('click', () => setCam(-3.25, 1.0, 0));
+    document.getElementById('cam-back').addEventListener('click', () => setCam(0, 1.0, -3.25));
+    document.getElementById('cam-high').addEventListener('click', () => setCam(1.1, 2.75, 2.15));
+    document.getElementById('cam-low').addEventListener('click', () => setCam(0.85, 0.24, 2.35, 0, 1.05, 0));
+    document.getElementById('cam-bust').addEventListener('click', () => setCam(0.45, 1.38, 1.45, 0, 1.32, 0));
+
+    document.querySelectorAll('.fov-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.fov-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        camera.fov = parseFloat(btn.dataset.fov);
+        camera.updateProjectionMatrix();
+      });
+    });
+
+    document.getElementById('sl-light').addEventListener('input', (e) => {
+      const deg = parseFloat(e.target.value);
+      document.getElementById('lbl-light').textContent = `${deg}°`;
+      const rad = degToRad(deg);
+      dirLight.position.set(Math.sin(rad) * 3.8, 4.2, Math.cos(rad) * 3.8);
+    });
+
+    document.getElementById('toggle-gizmo').addEventListener('click', (e) => {
+      gizmoVisible = !gizmoVisible;
+      e.currentTarget.classList.toggle('active', gizmoVisible);
+      e.currentTarget.textContent = `3D 控制環: ${gizmoVisible ? '開' : '關'}`;
+      updateIKHandleVisibility();
+      if (!gizmoVisible) transformControl.detach();
+      else if (controlMode === 'ik') selectIKHandle(activeIKKey);
+      else selectJoint(selectedJointKey);
+    });
+
+    document.getElementById('toggle-grid').addEventListener('click', (e) => {
+      gridGroup.visible = !gridGroup.visible;
+      e.currentTarget.classList.toggle('active', gridGroup.visible);
+      e.currentTarget.textContent = `地板格線: ${gridGroup.visible ? '開' : '關'}`;
+    });
+
+    document.querySelectorAll('.bg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.bg-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        savedBgHex = btn.dataset.bg;
+        if (currentVisualMode !== 'openpose' && currentVisualMode !== 'depth') {
+          scene.background.set(savedBgHex);
+        }
+      });
+    });
+
+    let currentAspect = 'free';
+    const aspectBox = document.getElementById('aspect-box');
+    const aspectLabel = document.getElementById('aspect-label');
+
+    function updateAspectBox() {
+      if (currentAspect === 'free') { aspectBox.style.display = 'none'; return; }
+      aspectBox.style.display = 'block';
+      aspectLabel.textContent = `AI 輸出構圖框 ${currentAspect}`;
+      const leftUsed = document.body.classList.contains('left-collapsed') ? 40 : 324;
+      const rightUsed = document.body.classList.contains('right-collapsed') ? 40 : 324;
+      const availW = Math.max(200, window.innerWidth - leftUsed - rightUsed - 24);
+      const availH = Math.max(200, window.innerHeight - 125);
+      const [rw, rh] = currentAspect.split(':').map(Number);
+      let boxW = availW, boxH = boxW / (rw / rh);
+      if (boxH > availH) { boxH = availH; boxW = boxH * (rw / rh); }
+      aspectBox.style.width = `${Math.round(boxW)}px`;
+      aspectBox.style.height = `${Math.round(boxH)}px`;
+    }
+
+    document.querySelectorAll('.aspect-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.aspect-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentAspect = btn.dataset.aspect;
+        updateAspectBox();
+      });
+    });
+
+    function captureCleanPng(filename) {
+      const prevGrid = gridGroup.visible;
+      gridGroup.visible = false;
+      transformControl.detach();
+      characters.forEach((c) => Object.values(c.ikHandles).forEach((h) => { h.visible = false; }));
+
+      if (currentVisualMode === 'depth') {
+        depthShaderMat.uniforms.uCamPos.value.copy(camera.position);
+        depthShaderMat.uniforms.uTargetDist.value = camera.position.distanceTo(orbit.target);
+      }
+      renderer.render(scene, camera);
+
+      let dataUrl;
+      if (currentAspect === 'free') {
+        dataUrl = renderer.domElement.toDataURL('image/png');
+      } else {
+        const rect = aspectBox.getBoundingClientRect();
+        const dpr = renderer.getPixelRatio();
+        const cropCanvas = document.createElement('canvas');
+        cropCanvas.width = Math.round(rect.width * dpr);
+        cropCanvas.height = Math.round(rect.height * dpr);
+        cropCanvas.getContext('2d').drawImage(
+          renderer.domElement,
+          rect.left * dpr, rect.top * dpr, rect.width * dpr, rect.height * dpr,
+          0, 0, cropCanvas.width, cropCanvas.height
+        );
+        dataUrl = cropCanvas.toDataURL('image/png');
+      }
+
+      const a = document.createElement('a');
+      a.download = filename;
+      a.href = dataUrl;
+      a.click();
+
+      gridGroup.visible = prevGrid;
+      updateIKHandleVisibility();
+      if (gizmoVisible) {
+        if (controlMode === 'ik') selectIKHandle(activeIKKey);
+        else selectJoint(selectedJointKey);
+      }
+    }
+
+    document.getElementById('btn-export-png').addEventListener('click', () => {
+      captureCleanPng(`AI_Pose_${getActiveChar().activePoseId}_${currentVisualMode}_${Date.now()}.png`);
+      showToast('已匯出乾淨 AI 參考圖 PNG');
+    });
+
+    document.getElementById('btn-export-pack').addEventListener('click', () => {
+      const origMode = currentVisualMode;
+      const stamp = Date.now();
+      const pid = getActiveChar().activePoseId;
+      ['openpose', 'depth', 'mannequin'].forEach((m, idx) => {
+        setTimeout(() => {
+          applyVisualMode(m);
+          captureCleanPng(`AI_Pack_${pid}_${m}_${stamp}.png`);
+          if (idx === 2) {
+            applyVisualMode(origMode);
+            showToast('已完成匯出 3 張同視角 AI 參考圖組！');
+          }
+        }, idx * 280);
+      });
+    });
+
+    document.getElementById('btn-save-json').addEventListener('click', () => {
+      const char = getActiveChar();
+      const rot = {};
+      Object.keys(char.joints).forEach((k) => {
+        const r = char.joints[k].rotation;
+        rot[k] = [radToDeg(r.x), radToDeg(r.y), radToDeg(r.z)];
+      });
+      const blob = new Blob([JSON.stringify({ rot, pyOffset: char.pyOffset }, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `pose_${char.activePoseId}.json`;
+      a.click();
+      showToast('已儲存動作檔 JSON');
+    });
+
+    const fileJson = document.getElementById('file-json');
+    document.getElementById('btn-load-json').addEventListener('click', () => fileJson.click());
+    fileJson.addEventListener('change', (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        try {
+          applyPose(JSON.parse(ev.target.result), true);
+          showToast('已成功載入動作檔');
+        } catch (_) {
+          showToast('動作檔格式錯誤，請確認為有效 JSON');
+        }
+      };
+      reader.readAsText(f);
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      updateAspectBox();
+    });
+
+    // ==========================================
+    // 12. 啟動與渲染迴圈
+    // ==========================================
+    characters.forEach((c) => {
+      applyHandPose(c, 'left', 'relax');
+      applyHandPose(c, 'right', 'relax');
+    });
+    renderPoseButtons();
+    applyPose(POSE_LIBRARY[0], true, characters[0]);
+    setControlMode('ik');
+
+    function animate() {
+      requestAnimationFrame(animate);
+
+      if (animTarget && animStart && animChar) {
+        const t = Math.min(1, (performance.now() - animStartTime) / ANIM_DURATION);
+        const ease = 1 - Math.pow(1 - t, 3);
+        Object.entries(animTarget.rot).forEach(([k, targetArr]) => {
+          const s = animStart.rot[k];
+          if (!s || !animChar.joints[k]) return;
+          animChar.joints[k].rotation.set(
+            s[0] + (targetArr[0] - s[0]) * ease,
+            s[1] + (targetArr[1] - s[1]) * ease,
+            s[2] + (targetArr[2] - s[2]) * ease
+          );
+        });
+        animChar.pyOffset = animStart.py + (animTarget.py - animStart.py) * ease;
+        updateGroundPosition(animChar);
+        syncIKHandles(animChar);
+        if (animChar === getActiveChar()) syncUIWithSelectedJoint();
+        if (t >= 1) {
+          animTarget = null;
+          animStart = null;
+          animChar = null;
+          pushHistory();
+        }
+      }
+
+      if (currentVisualMode === 'depth') {
+        depthShaderMat.uniforms.uCamPos.value.copy(camera.position);
+        depthShaderMat.uniforms.uTargetDist.value = camera.position.distanceTo(orbit.target);
+      }
+
+      orbit.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>

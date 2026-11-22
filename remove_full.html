@@ -1,0 +1,1045 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>本機離線去背工作台 V8 (支援原位覆蓋)</title>
+  <style>
+    :root {
+      --primary: #4f46e5;
+      --primary-hover: #4338ca;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --bg: #090d16;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --text-muted: #94a3b8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      user-select: none;
+    }
+    .app-container {
+      max-width: 1240px;
+      width: 100%;
+      background: var(--panel);
+      border-radius: 14px;
+      padding: 16px 20px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+      border: 1px solid var(--border);
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .badge {
+      background: rgba(16, 185, 129, 0.15);
+      color: var(--success);
+      border: 1px solid var(--success);
+      font-size: 0.75rem;
+      padding: 2px 8px;
+      border-radius: 12px;
+      margin-left: 8px;
+    }
+    .toolbar {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 10px;
+      background: #0f172a;
+      padding: 12px;
+      border-radius: 10px;
+      margin-bottom: 12px;
+      border: 1px solid var(--border);
+    }
+    .tool-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 0.85rem;
+    }
+    .tool-group label {
+      color: var(--text-muted);
+      display: flex;
+      justify-content: space-between;
+    }
+    input[type="range"] { accent-color: var(--primary); }
+    .btn-group { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .btn {
+      background: var(--primary);
+      color: white;
+      border: none;
+      padding: 7px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.85rem;
+      font-weight: 500;
+      transition: background 0.15s;
+    }
+    .btn:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn:disabled { background: #475569; cursor: not-allowed; opacity: 0.5; }
+    .btn-sub { background: #334155; }
+    .btn-sub:hover:not(:disabled) { background: #475569; }
+    .btn-sub.active { background: var(--primary); outline: 2px solid #818cf8; }
+    .btn-overwrite { background: var(--success); color: #064e3b; font-weight: 700; }
+    .btn-overwrite:hover:not(:disabled) { background: #059669; color: white; }
+
+    .viewport {
+      position: relative;
+      height: 480px;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background-size: 20px 20px;
+      cursor: default;
+    }
+    .checker {
+      background-image: linear-gradient(45deg, #1e293b 25%, transparent 25%), 
+                        linear-gradient(-45deg, #1e293b 25%, transparent 25%), 
+                        linear-gradient(45deg, transparent 75%, #1e293b 75%), 
+                        linear-gradient(-45deg, transparent 75%, #1e293b 75%);
+      background-color: #0f172a;
+    }
+    .canvas-container {
+      position: absolute;
+      transform-origin: 0 0;
+      will-change: transform;
+    }
+    canvas {
+      display: block;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+    }
+    #brushCursor {
+      position: absolute;
+      pointer-events: none;
+      border: 1.5px dashed #ffffff;
+      border-radius: 50%;
+      transform: translate(-50%, -50%);
+      display: none;
+      box-shadow: 0 0 2px rgba(0,0,0,0.8);
+      z-index: 5;
+    }
+    .upload-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      cursor: pointer;
+      background: rgba(15, 23, 42, 0.92);
+      border: 2px dashed #475569;
+      border-radius: 10px;
+      z-index: 10;
+    }
+    .upload-overlay.dragover { border-color: var(--primary); background: rgba(79, 70, 229, 0.2); }
+    
+    #cropOverlay {
+      position: absolute;
+      border: 2px dashed #818cf8;
+      background: rgba(99, 102, 241, 0.15);
+      cursor: move;
+      display: none;
+      z-index: 6;
+      box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.65);
+    }
+
+    .hud-bar {
+      display: flex;
+      justify-content: space-between;
+      background: #0b1120;
+      padding: 6px 12px;
+      border-radius: 6px;
+      margin-bottom: 8px;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .hud-item { display: flex; align-items: center; gap: 8px; }
+    .color-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+      display: inline-block;
+      border: 1px solid #64748b;
+    }
+
+    .adjustment-bar {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 12px;
+      background: #0f172a;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      margin-top: 10px;
+    }
+    .export-panel {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      background: #0f172a;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      margin-top: 10px;
+      flex-wrap: wrap;
+    }
+    .status-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 10px;
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+  </style>
+</head>
+<body>
+
+<div class="app-container">
+  <header>
+    <div style="display: flex; align-items: center;">
+      <h1 style="margin: 0; font-size: 1.3rem;">離線純本機去背工作台 V8</h1>
+      <span class="badge">支援原位覆蓋檔案</span>
+    </div>
+    <div class="btn-group">
+      <button class="btn btn-sub" id="openNewBtn" title="開啟另一張圖片">📂 開啟新檔</button>
+      <button class="btn btn-sub" id="undoBtn" disabled title="復原 (Ctrl+Z)">↶ 復原</button>
+      <button class="btn btn-sub" id="smoothBtn" disabled title="使用本機卷積撫平毛邊">✨ 平滑邊緣抗鋸齒</button>
+      <button class="btn btn-sub" id="invertBtn" disabled>⇄ 反轉選區</button>
+      <button class="btn btn-sub" id="resetBtn" disabled>重設原圖</button>
+    </div>
+  </header>
+
+  <div class="hud-bar">
+    <div class="hud-item">
+      <span>目前檔案：<strong id="hudFileName" style="color: #818cf8;">未載入</strong></span>
+      <span>|</span>
+      <span>原始解析度：<strong id="hudDim" style="color: var(--text);">-- x --</strong></span>
+      <span>|</span>
+      <span>游標坐標：<strong id="hudCoords" style="color: var(--text);">X: --, Y: --</strong></span>
+    </div>
+    <div class="hud-item">
+      <span>像素色彩：</span>
+      <span class="color-dot" id="hudColorDot"></span>
+      <span id="hudColorText" style="font-family: monospace;">RGBA(--, --, --, --)</span>
+    </div>
+  </div>
+
+  <div class="toolbar">
+    <div class="tool-group">
+      <label>編輯模式</label>
+      <div class="btn-group">
+        <button class="btn btn-sub active" id="toolWand">🪄 魔術棒</button>
+        <button class="btn btn-sub" id="toolEraser">🧹 橡皮擦</button>
+        <button class="btn btn-sub" id="toolRestore">🖌️ 塗抹還原</button>
+        <button class="btn btn-sub" id="toolCrop">✂️ 裁切</button>
+      </div>
+    </div>
+
+    <div class="tool-group" id="cropRatioGroup" style="display: none;">
+      <label>裁切比例預設</label>
+      <div class="btn-group">
+        <button class="btn btn-sub active" onclick="setCropRatio('free', this)">自由</button>
+        <button class="btn btn-sub" onclick="setCropRatio('1:1', this)">1:1</button>
+        <button class="btn btn-sub" onclick="setCropRatio('4:3', this)">4:3</button>
+        <button class="btn btn-sub" onclick="setCropRatio('16:9', this)">16:9</button>
+        <button class="btn btn-sub" onclick="setCropRatio('passport', this)">2吋證件照</button>
+        <button class="btn" id="confirmCropBtn" style="background: var(--success); padding: 4px 8px;">套用裁切</button>
+      </div>
+    </div>
+
+    <div class="tool-group" id="wandSettingGroup">
+      <label>魔術棒範圍</label>
+      <div class="btn-group">
+        <button class="btn btn-sub active" id="modeContig">連通區域 (防掏空)</button>
+        <button class="btn btn-sub" id="modeGlobal">全圖同色</button>
+      </div>
+    </div>
+
+    <div class="tool-group" id="tolGroup">
+      <label>色彩容差 (Tolerance) <span id="tolVal">32</span></label>
+      <input type="range" id="tolerance" min="1" max="100" value="32">
+    </div>
+
+    <div class="tool-group" id="brushGroup" style="display: none;">
+      <label>筆刷直徑 (px) <span id="brushVal">30</span></label>
+      <input type="range" id="brushSize" min="4" max="200" value="30">
+    </div>
+
+    <div class="tool-group">
+      <label>畫布縮放 <span id="zoomVal">100%</span></label>
+      <div class="btn-group">
+        <button class="btn btn-sub" id="zoomOutBtn">-</button>
+        <button class="btn btn-sub" id="zoomFitBtn">適配大小</button>
+        <button class="btn btn-sub" id="zoomInBtn">+</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="viewport checker" id="viewport">
+    <div class="upload-overlay" id="dropZone">
+      <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="color: #818cf8; margin-bottom: 8px;">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+        <polyline points="17 8 12 3 7 8"></polyline>
+        <line x1="12" y1="3" x2="12" y2="15"></line>
+      </svg>
+      <strong>點擊選取或直接拖曳圖片到此處（支援原位覆蓋）</strong>
+      <p style="color: var(--text-muted); font-size: 0.85rem; margin-top: 4px;">支援直接將檔案拖入視窗，完成後可一鍵覆寫原檔</p>
+      <input type="file" id="fileInput" accept="image/*" style="display:none">
+    </div>
+
+    <div class="canvas-container" id="canvasContainer">
+      <canvas id="canvas"></canvas>
+    </div>
+    <div id="cropOverlay"></div>
+    <div id="brushCursor"></div>
+  </div>
+
+  <div class="adjustment-bar">
+    <div class="tool-group">
+      <label>主體亮度 (Brightness) <span id="brightVal">100%</span></label>
+      <input type="range" id="brightRange" min="50" max="150" value="100">
+    </div>
+    <div class="tool-group">
+      <label>主體對比 (Contrast) <span id="contrastVal">100%</span></label>
+      <input type="range" id="contrastRange" min="50" max="150" value="100">
+    </div>
+    <div class="tool-group">
+      <label>主體飽和度 (Saturation) <span id="satVal">100%</span></label>
+      <input type="range" id="satRange" min="0" max="200" value="100">
+    </div>
+  </div>
+
+  <div class="export-panel">
+    <span style="font-size: 0.85rem; color: var(--text-muted);">換底輸出：</span>
+    <div class="btn-group">
+      <button class="btn btn-sub active" onclick="setExportBg('transparent', this)">純透明 PNG</button>
+      <button class="btn btn-sub" onclick="setExportBg('#438edb', this)">證件藍</button>
+      <button class="btn btn-sub" onclick="setExportBg('#c92a2a', this)">證件紅</button>
+      <button class="btn btn-sub" onclick="setExportBg('#ffffff', this)">純白底</button>
+      <input type="color" id="customBgColor" value="#f8fafc" title="自訂色彩">
+    </div>
+    <div class="btn-group" style="margin-left: auto;">
+      <button class="btn btn-overwrite" id="overwriteBtn" disabled title="直接覆蓋硬碟上的原始檔案">💾 直接覆蓋原檔</button>
+      <button class="btn" id="downloadBtn" disabled>另存新檔</button>
+    </div>
+  </div>
+
+  <div class="status-bar">
+    <span id="statusInfo">提示：拖曳檔案或點擊開啟後，可使用「直接覆蓋原檔」存回原位置（Ctrl+S 亦可直接覆蓋）</span>
+    <button class="btn btn-sub" id="compareBtn" disabled>按住比對原圖</button>
+  </div>
+</div>
+
+<script>
+  const fileInput = document.getElementById('fileInput');
+  const dropZone = document.getElementById('dropZone');
+  const viewport = document.getElementById('viewport');
+  const canvasContainer = document.getElementById('canvasContainer');
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const brushCursor = document.getElementById('brushCursor');
+  const cropOverlay = document.getElementById('cropOverlay');
+  const cropRatioGroup = document.getElementById('cropRatioGroup');
+  const confirmCropBtn = document.getElementById('confirmCropBtn');
+
+  const hudFileName = document.getElementById('hudFileName');
+  const hudDim = document.getElementById('hudDim');
+  const hudCoords = document.getElementById('hudCoords');
+  const hudColorDot = document.getElementById('hudColorDot');
+  const hudColorText = document.getElementById('hudColorText');
+  const statusInfo = document.getElementById('statusInfo');
+
+  const toleranceInput = document.getElementById('tolerance');
+  const tolVal = document.getElementById('tolVal');
+  const brushSizeInput = document.getElementById('brushSize');
+  const brushVal = document.getElementById('brushVal');
+  const brushGroup = document.getElementById('brushGroup');
+  const wandSettingGroup = document.getElementById('wandSettingGroup');
+  const tolGroup = document.getElementById('tolGroup');
+  const zoomVal = document.getElementById('zoomVal');
+  const overwriteBtn = document.getElementById('overwriteBtn');
+  const downloadBtn = document.getElementById('downloadBtn');
+  const openNewBtn = document.getElementById('openNewBtn');
+  const undoBtn = document.getElementById('undoBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const invertBtn = document.getElementById('invertBtn');
+  const smoothBtn = document.getElementById('smoothBtn');
+  const compareBtn = document.getElementById('compareBtn');
+  const customBgColor = document.getElementById('customBgColor');
+
+  const brightRange = document.getElementById('brightRange');
+  const brightVal = document.getElementById('brightVal');
+  const contrastRange = document.getElementById('contrastRange');
+  const contrastVal = document.getElementById('contrastVal');
+  const satRange = document.getElementById('satRange');
+  const satVal = document.getElementById('satVal');
+
+  let currentTool = 'wand';
+  let isContiguous = true;
+  let originalImage = null;
+  let historyStack = [];
+  let isDrawing = false;
+  let exportBg = 'transparent';
+
+  // 保存本機檔案控制權 (FileSystemFileHandle)
+  let currentFileHandle = null;
+  let currentFileName = '';
+
+  let backupCanvas = document.createElement('canvas');
+  let backupCtx = backupCanvas.getContext('2d');
+
+  let scale = 1;
+  let panX = 0, panY = 0;
+  let isPanning = false;
+  let isSpacePressed = false;
+  let startMouseX = 0, startMouseY = 0;
+
+  let cropRatio = 'free';
+  let cropRect = { x: 0, y: 0, w: 0, h: 0 };
+  let isDraggingCrop = false;
+
+  function updateTransform() {
+    canvasContainer.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
+    zoomVal.textContent = Math.round(scale * 100) + '%';
+    updateCropOverlayDisplay();
+  }
+
+  function applyCanvasFilters() {
+    canvas.style.filter = `brightness(${brightRange.value}%) contrast(${contrastRange.value}%) saturate(${satRange.value}%)`;
+  }
+
+  [brightRange, contrastRange, satRange].forEach(input => {
+    input.addEventListener('input', () => {
+      brightVal.textContent = brightRange.value + '%';
+      contrastVal.textContent = contrastRange.value + '%';
+      satVal.textContent = satRange.value + '%';
+      applyCanvasFilters();
+    });
+  });
+
+  // 使用 File System Access API 開啟檔案（可取得覆蓋寫入權限）
+  async function openWithFilePicker() {
+    if ('showOpenFilePicker' in window) {
+      try {
+        const [handle] = await window.showOpenFilePicker({
+          types: [{
+            description: '圖片檔案',
+            accept: { 'image/*': ['.png', '.jpg', '.jpeg', '.webp'] }
+          }],
+          multiple: false
+        });
+        const file = await handle.getFile();
+        loadFile(file, handle);
+      } catch (err) {
+        if (err.name !== 'AbortError') console.error(err);
+      }
+    } else {
+      fileInput.click();
+    }
+  }
+
+  dropZone.addEventListener('click', openWithFilePicker);
+  openNewBtn.addEventListener('click', openWithFilePicker);
+  fileInput.addEventListener('change', (e) => loadFile(e.target.files[0], null));
+
+  // 支援整個 viewport 隨時拖入新檔案覆蓋
+  ['dragenter', 'dragover'].forEach(n => {
+    viewport.addEventListener(n, (e) => {
+      e.preventDefault();
+      dropZone.classList.add('dragover');
+    });
+  });
+  ['dragleave', 'drop'].forEach(n => {
+    viewport.addEventListener(n, (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('dragover');
+    });
+  });
+
+  viewport.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    const items = e.dataTransfer.items;
+    if (items && items.length > 0) {
+      const item = items[0];
+      // 嘗試透過 getAsFileSystemHandle 取得原位覆寫權限
+      if (item.kind === 'file' && typeof item.getAsFileSystemHandle === 'function') {
+        try {
+          const handle = await item.getAsFileSystemHandle();
+          if (handle && handle.kind === 'file') {
+            const file = await handle.getFile();
+            loadFile(file, handle);
+            return;
+          }
+        } catch (err) {
+          console.warn('無法取得 FileSystemHandle，改用唯讀模式:', err);
+        }
+      }
+    }
+    if (e.dataTransfer.files.length) {
+      loadFile(e.dataTransfer.files[0], null);
+    }
+  });
+
+  window.addEventListener('paste', (e) => {
+    for (let item of (e.clipboardData || e.originalEvent.clipboardData).items) {
+      if (item.type.startsWith('image/')) {
+        loadFile(item.getAsFile(), null);
+        break;
+      }
+    }
+  });
+
+  function loadFile(file, handle = null) {
+    if (!file) return;
+    currentFileHandle = handle;
+    currentFileName = file.name || '未命名圖片.png';
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onload = () => {
+        originalImage = img;
+        canvas.width = img.width;
+        canvas.height = img.height;
+        ctx.drawImage(img, 0, 0);
+
+        backupCanvas.width = img.width;
+        backupCanvas.height = img.height;
+        backupCtx.drawImage(img, 0, 0);
+
+        hudFileName.textContent = currentFileName + (currentFileHandle ? ' (可原位覆蓋)' : ' (唯讀/需另存)');
+        hudDim.textContent = `${img.width} × ${img.height} px`;
+        dropZone.style.display = 'none';
+        historyStack = [];
+        pushHistory();
+
+        overwriteBtn.disabled = !currentFileHandle;
+        downloadBtn.disabled = false;
+        resetBtn.disabled = false;
+        compareBtn.disabled = false;
+        invertBtn.disabled = false;
+        smoothBtn.disabled = false;
+
+        if (!currentFileHandle) {
+          statusInfo.textContent = '⚠️ 目前來源不支援直接覆寫（如剪貼簿貼上或瀏覽器限制），請使用「另存新檔」。';
+        } else {
+          statusInfo.textContent = `✅ 已鎖定原檔「${currentFileName}」，編輯完成後按「💾 直接覆蓋原檔」或 Ctrl+S 即可原位儲存。`;
+        }
+        fitToView();
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function fitToView() {
+    if (!canvas.width) return;
+    const pad = 24;
+    const vw = viewport.clientWidth - pad * 2;
+    const vh = viewport.clientHeight - pad * 2;
+    scale = Math.min(vw / canvas.width, vh / canvas.height, 1);
+    panX = (viewport.clientWidth - canvas.width * scale) / 2;
+    panY = (viewport.clientHeight - canvas.height * scale) / 2;
+    updateTransform();
+  }
+
+  viewport.addEventListener('wheel', (e) => {
+    if (!originalImage) return;
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.15 : 0.85;
+    const rect = viewport.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+
+    const newScale = Math.min(Math.max(scale * factor, 0.1), 8);
+    panX = mx - (mx - panX) * (newScale / scale);
+    panY = my - (my - panY) * (newScale / scale);
+    scale = newScale;
+    updateTransform();
+    updateCursorSize();
+  }, { passive: false });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' && !isSpacePressed) {
+      isSpacePressed = true;
+      viewport.style.cursor = 'grab';
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      undoBtn.click();
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      if (!overwriteBtn.disabled) overwriteBtn.click();
+      else if (!downloadBtn.disabled) downloadBtn.click();
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'Space') {
+      isSpacePressed = false;
+      viewport.style.cursor = 'default';
+    }
+  });
+
+  function setTool(tool) {
+    currentTool = tool;
+    document.getElementById('toolWand').classList.toggle('active', tool === 'wand');
+    document.getElementById('toolEraser').classList.toggle('active', tool === 'eraser');
+    document.getElementById('toolRestore').classList.toggle('active', tool === 'restore');
+    document.getElementById('toolCrop').classList.toggle('active', tool === 'crop');
+
+    const isBrush = tool === 'eraser' || tool === 'restore';
+    brushGroup.style.display = isBrush ? 'flex' : 'none';
+    wandSettingGroup.style.display = tool === 'wand' ? 'flex' : 'none';
+    tolGroup.style.display = tool === 'wand' ? 'flex' : 'none';
+    cropRatioGroup.style.display = tool === 'crop' ? 'flex' : 'none';
+    brushCursor.style.display = isBrush ? 'block' : 'none';
+    cropOverlay.style.display = tool === 'crop' ? 'block' : 'none';
+
+    if (tool === 'crop') initCrop();
+    if (isBrush) updateCursorSize();
+  }
+
+  document.getElementById('toolWand').onclick = () => setTool('wand');
+  document.getElementById('toolEraser').onclick = () => setTool('eraser');
+  document.getElementById('toolRestore').onclick = () => setTool('restore');
+  document.getElementById('toolCrop').onclick = () => setTool('crop');
+
+  document.getElementById('modeContig').onclick = function() {
+    isContiguous = true;
+    this.classList.add('active');
+    document.getElementById('modeGlobal').classList.remove('active');
+  };
+  document.getElementById('modeGlobal').onclick = function() {
+    isContiguous = false;
+    this.classList.add('active');
+    document.getElementById('modeContig').classList.remove('active');
+  };
+
+  toleranceInput.oninput = () => tolVal.textContent = toleranceInput.value;
+  brushSizeInput.oninput = () => {
+    brushVal.textContent = brushSizeInput.value;
+    updateCursorSize();
+  };
+
+  function updateCursorSize() {
+    const size = parseInt(brushSizeInput.value) * scale;
+    brushCursor.style.width = size + 'px';
+    brushCursor.style.height = size + 'px';
+  }
+
+  document.getElementById('zoomInBtn').onclick = () => { scale = Math.min(scale * 1.25, 8); updateTransform(); updateCursorSize(); };
+  document.getElementById('zoomOutBtn').onclick = () => { scale = Math.max(scale * 0.8, 0.1); updateTransform(); updateCursorSize(); };
+  document.getElementById('zoomFitBtn').onclick = fitToView;
+
+  function pushHistory() {
+    if (historyStack.length >= 8) historyStack.shift();
+    historyStack.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
+    undoBtn.disabled = historyStack.length <= 1;
+  }
+
+  undoBtn.onclick = () => {
+    if (historyStack.length > 1) {
+      historyStack.pop();
+      const prevData = historyStack[historyStack.length - 1];
+      canvas.width = prevData.width;
+      canvas.height = prevData.height;
+      ctx.putImageData(prevData, 0, 0);
+      hudDim.textContent = `${canvas.width} × ${canvas.height} px`;
+      undoBtn.disabled = historyStack.length <= 1;
+    }
+  };
+
+  resetBtn.onclick = () => {
+    if (!originalImage) return;
+    canvas.width = originalImage.width;
+    canvas.height = originalImage.height;
+    ctx.drawImage(originalImage, 0, 0);
+    hudDim.textContent = `${originalImage.width} × ${originalImage.height} px`;
+    brightRange.value = 100;
+    contrastRange.value = 100;
+    satRange.value = 100;
+    brightVal.textContent = '100%';
+    contrastVal.textContent = '100%';
+    satVal.textContent = '100%';
+    applyCanvasFilters();
+    pushHistory();
+    fitToView();
+  };
+
+  invertBtn.onclick = () => {
+    if (!originalImage) return;
+    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const d = imgData.data;
+    for (let i = 0; i < d.length; i += 4) {
+      d[i + 3] = d[i + 3] === 0 ? 255 : 0;
+    }
+    ctx.putImageData(imgData, 0, 0);
+    pushHistory();
+  };
+
+  smoothBtn.onclick = () => {
+    if (!originalImage) return;
+    const w = canvas.width;
+    const h = canvas.height;
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const d = imgData.data;
+    const alphaCopy = new Uint8Array(w * h);
+
+    for (let i = 0; i < alphaCopy.length; i++) alphaCopy[i] = d[i * 4 + 3];
+
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const idx = y * w + x;
+        const currentAlpha = alphaCopy[idx];
+        let sum = 0, count = 0, isEdge = false;
+
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const nAlpha = alphaCopy[(y + dy) * w + (x + dx)];
+            sum += nAlpha;
+            count++;
+            if (nAlpha !== currentAlpha) isEdge = true;
+          }
+        }
+
+        if (isEdge) {
+          const avg = sum / count;
+          d[idx * 4 + 3] = avg < 20 ? 0 : Math.min(255, avg);
+        }
+      }
+    }
+    ctx.putImageData(imgData, 0, 0);
+    pushHistory();
+  };
+
+  function getPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    const x = Math.floor((e.clientX - rect.left) / scale);
+    const y = Math.floor((e.clientY - rect.top) / scale);
+    return { x, y };
+  }
+
+  function initCrop() {
+    if (!canvas.width) return;
+    cropRect.w = Math.floor(canvas.width * 0.8);
+    cropRect.h = Math.floor(canvas.height * 0.8);
+    applyCropRatioConstraint();
+    cropRect.x = Math.floor((canvas.width - cropRect.w) / 2);
+    cropRect.y = Math.floor((canvas.height - cropRect.h) / 2);
+    updateCropOverlayDisplay();
+  }
+
+  window.setCropRatio = function(ratio, el) {
+    cropRatio = ratio;
+    document.querySelectorAll('#cropRatioGroup .btn-sub').forEach(b => b.classList.remove('active'));
+    el.classList.add('active');
+    applyCropRatioConstraint();
+    updateCropOverlayDisplay();
+  };
+
+  function applyCropRatioConstraint() {
+    let r = null;
+    if (cropRatio === '1:1') r = 1;
+    else if (cropRatio === '4:3') r = 4 / 3;
+    else if (cropRatio === '16:9') r = 16 / 9;
+    else if (cropRatio === 'passport') r = 3.5 / 4.5;
+
+    if (r) {
+      cropRect.h = Math.floor(cropRect.w / r);
+      if (cropRect.h > canvas.height) {
+        cropRect.h = canvas.height;
+        cropRect.w = Math.floor(cropRect.h * r);
+      }
+    }
+  }
+
+  function updateCropOverlayDisplay() {
+    if (currentTool !== 'crop') return;
+    cropOverlay.style.left = (panX + cropRect.x * scale) + 'px';
+    cropOverlay.style.top = (panY + cropRect.y * scale) + 'px';
+    cropOverlay.style.width = (cropRect.w * scale) + 'px';
+    cropOverlay.style.height = (cropRect.h * scale) + 'px';
+  }
+
+  confirmCropBtn.onclick = () => {
+    if (cropRect.w <= 0 || cropRect.h <= 0) return;
+    const croppedData = ctx.getImageData(cropRect.x, cropRect.y, cropRect.w, cropRect.h);
+    canvas.width = cropRect.w;
+    canvas.height = cropRect.h;
+    ctx.putImageData(croppedData, 0, 0);
+
+    const tempBkp = document.createElement('canvas');
+    tempBkp.width = cropRect.w;
+    tempBkp.height = cropRect.h;
+    tempBkp.getContext('2d').drawImage(backupCanvas, cropRect.x, cropRect.y, cropRect.w, cropRect.h, 0, 0, cropRect.w, cropRect.h);
+    backupCanvas.width = cropRect.w;
+    backupCanvas.height = cropRect.h;
+    backupCtx.drawImage(tempBkp, 0, 0);
+
+    hudDim.textContent = `${canvas.width} × ${canvas.height} px`;
+    pushHistory();
+    setTool('wand');
+    fitToView();
+  };
+
+  viewport.addEventListener('mousemove', (e) => {
+    const rect = viewport.getBoundingClientRect();
+    brushCursor.style.left = (e.clientX - rect.left) + 'px';
+    brushCursor.style.top = (e.clientY - rect.top) + 'px';
+
+    const { x, y } = getPos(e);
+
+    if (x >= 0 && x < canvas.width && y >= 0 && y < canvas.height) {
+      hudCoords.textContent = `X: ${x}, Y: ${y}`;
+      const pixel = ctx.getImageData(x, y, 1, 1).data;
+      hudColorDot.style.background = `rgba(${pixel[0]}, ${pixel[1]}, ${pixel[2]}, ${pixel[3] / 255})`;
+      hudColorText.textContent = `RGBA(${pixel[0]}, ${pixel[1]}, ${pixel[2]}, ${pixel[3]})`;
+    }
+
+    if (isPanning) {
+      panX = e.clientX - startMouseX;
+      panY = e.clientY - startMouseY;
+      updateTransform();
+      return;
+    }
+    if (isDraggingCrop && currentTool === 'crop') {
+      const dx = (e.clientX - startMouseX) / scale;
+      const dy = (e.clientY - startMouseY) / scale;
+      cropRect.x = Math.max(0, Math.min(canvas.width - cropRect.w, cropRect.x + dx));
+      cropRect.y = Math.max(0, Math.min(canvas.height - cropRect.h, cropRect.y + dy));
+      startMouseX = e.clientX;
+      startMouseY = e.clientY;
+      updateCropOverlayDisplay();
+      return;
+    }
+    if (isDrawing && (currentTool === 'eraser' || currentTool === 'restore')) {
+      paintBrush(x, y);
+    }
+  });
+
+  viewport.addEventListener('mousedown', (e) => {
+    if (!originalImage) return;
+    if (isSpacePressed || e.button === 1) {
+      isPanning = true;
+      startMouseX = e.clientX - panX;
+      startMouseY = e.clientY - panY;
+      viewport.style.cursor = 'grabbing';
+      return;
+    }
+    if (currentTool === 'crop') {
+      isDraggingCrop = true;
+      startMouseX = e.clientX;
+      startMouseY = e.clientY;
+      return;
+    }
+    const { x, y } = getPos(e);
+    if (x >= 0 && x < canvas.width && y >= 0 && y < canvas.height) {
+      if (currentTool === 'wand') {
+        runWand(x, y);
+      } else {
+        isDrawing = true;
+        paintBrush(x, y);
+      }
+    }
+  });
+
+  window.addEventListener('mouseup', () => {
+    if (isPanning) {
+      isPanning = false;
+      viewport.style.cursor = isSpacePressed ? 'grab' : 'default';
+    }
+    if (isDraggingCrop) isDraggingCrop = false;
+    if (isDrawing) {
+      isDrawing = false;
+      pushHistory();
+    }
+  });
+
+  function paintBrush(x, y) {
+    const r = parseInt(brushSizeInput.value) / 2;
+    ctx.save();
+    if (currentTool === 'eraser') {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (currentTool === 'restore') {
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.drawImage(backupCanvas, 0, 0);
+    }
+    ctx.restore();
+  }
+
+  function runWand(startX, startY) {
+    const w = canvas.width;
+    const h = canvas.height;
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const data = imgData.data;
+
+    const startIdx = (startY * w + startX) * 4;
+    const [sr, sg, sb, sa] = [data[startIdx], data[startIdx+1], data[startIdx+2], data[startIdx+3]];
+    if (sa === 0) return;
+
+    const tol = parseFloat(toleranceInput.value) * 2.5;
+
+    function colorMatch(idx) {
+      if (data[idx + 3] === 0) return false;
+      const r = data[idx] - sr;
+      const g = data[idx+1] - sg;
+      const b = data[idx+2] - sb;
+      return Math.sqrt(r * r + g * g + b * b) <= tol;
+    }
+
+    if (!isContiguous) {
+      for (let i = 0; i < data.length; i += 4) {
+        if (colorMatch(i)) data[i + 3] = 0;
+      }
+    } else {
+      const visited = new Uint8Array(w * h);
+      const queue = new Int32Array(w * h);
+      let qHead = 0, qTail = 0;
+      const firstPos = startY * w + startX;
+      queue[qTail++] = firstPos;
+      visited[firstPos] = 1;
+
+      while (qHead < qTail) {
+        const pos = queue[qHead++];
+        const px = pos % w;
+        const py = Math.floor(pos / w);
+        data[pos * 4 + 3] = 0;
+
+        const neighbors = [
+          py > 0 ? pos - w : -1,
+          py < h - 1 ? pos + w : -1,
+          px > 0 ? pos - 1 : -1,
+          px < w - 1 ? pos + 1 : -1
+        ];
+
+        for (let n = 0; n < 4; n++) {
+          const np = neighbors[n];
+          if (np !== -1 && !visited[np]) {
+            if (colorMatch(np * 4)) {
+              visited[np] = 1;
+              queue[qTail++] = np;
+            }
+          }
+        }
+      }
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+    pushHistory();
+  }
+
+  window.setExportBg = function(color, el) {
+    exportBg = color;
+    document.querySelectorAll('.export-panel .btn-sub').forEach(b => b.classList.remove('active'));
+    if (el) el.classList.add('active');
+  };
+
+  customBgColor.oninput = () => setExportBg(customBgColor.value, null);
+
+  // 產生最終輸出的 Canvas 畫面與對應的 MIME 格式
+  function renderOutputCanvas(targetMime = null) {
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = canvas.width;
+    outCanvas.height = canvas.height;
+    const outCtx = outCanvas.getContext('2d');
+    outCtx.filter = `brightness(${brightRange.value}%) contrast(${contrastRange.value}%) saturate(${satRange.value}%)`;
+
+    if (exportBg !== 'transparent') {
+      const bgCanvas = document.createElement('canvas');
+      bgCanvas.width = canvas.width;
+      bgCanvas.height = canvas.height;
+      const bgCtx = bgCanvas.getContext('2d');
+      bgCtx.fillStyle = exportBg;
+      bgCtx.fillRect(0, 0, bgCanvas.width, bgCanvas.height);
+      
+      outCtx.drawImage(canvas, 0, 0);
+      bgCtx.drawImage(outCanvas, 0, 0);
+      return { finalCanvas: bgCanvas, mime: targetMime || 'image/jpeg' };
+    } else {
+      outCtx.drawImage(canvas, 0, 0);
+      return { finalCanvas: outCanvas, mime: targetMime || 'image/png' };
+    }
+  }
+
+  // 直接原位覆蓋原檔
+  overwriteBtn.onclick = async () => {
+    if (!currentFileHandle) return;
+    try {
+      // 請求寫入權限
+      const opts = { mode: 'readwrite' };
+      if ((await currentFileHandle.queryPermission(opts)) !== 'granted') {
+        if ((await currentFileHandle.requestPermission(opts)) !== 'granted') {
+          statusInfo.textContent = '❌ 未授予檔案寫入權限，無法覆蓋原檔。';
+          return;
+        }
+      }
+
+      // 依據原檔副檔名決定儲存的 MIME 類型，避免檔案損毀
+      const ext = currentFileName.split('.').pop().toLowerCase();
+      let mime = 'image/png';
+      if (ext === 'jpg' || ext === 'jpeg') mime = 'image/jpeg';
+      else if (ext === 'webp') mime = 'image/webp';
+
+      if (mime === 'image/jpeg' && exportBg === 'transparent') {
+        const proceed = confirm('注意：原始檔案為 JPG 格式，不支援透明背景（透明處將變成黑色）。\n建議改用「另存新檔」存成 PNG，或先選擇純白/證件底色。\n\n仍要直接覆蓋原 JPG 檔嗎？');
+        if (!proceed) return;
+      }
+
+      const { finalCanvas } = renderOutputCanvas(mime);
+      const blob = await new Promise(resolve => finalCanvas.toBlob(resolve, mime, 0.95));
+
+      const writable = await currentFileHandle.createWritable();
+      await writable.write(blob);
+      await writable.close();
+
+      statusInfo.textContent = `🎉 已於 ${new Date().toLocaleTimeString()} 成功覆蓋原檔「${currentFileName}」！`;
+    } catch (err) {
+      console.error(err);
+      statusInfo.textContent = `❌ 覆蓋失敗：${err.message}`;
+    }
+  };
+
+  // 傳統另存新檔
+  downloadBtn.onclick = () => {
+    const { finalCanvas, mime } = renderOutputCanvas();
+    const ext = mime === 'image/jpeg' ? 'jpg' : 'png';
+    const baseName = currentFileName ? currentFileName.replace(/\.[^/.]+$/, '') : `cutout_${Date.now()}`;
+    const link = document.createElement('a');
+    link.download = `${baseName}_去背.${ext}`;
+    link.href = finalCanvas.toDataURL(mime, 0.95);
+    link.click();
+  };
+
+  compareBtn.onmousedown = () => { if (originalImage) ctx.drawImage(originalImage, 0, 0); };
+  ['mouseup', 'mouseleave'].forEach(evt => compareBtn.addEventListener(evt, () => {
+    if (historyStack.length > 0) ctx.putImageData(historyStack[historyStack.length - 1], 0, 0);
+  }));
+</script>
+</body>
+</html>
