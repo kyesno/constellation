@@ -4,58 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>三合一命理星盤系統 v2 專業版｜八字・紫微斗數全星・西洋占星</title>
-  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
-  <script src="https://cdn.jsdelivr.net/npm/lunar-javascript@1.6.12/lunar.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/astronomy-engine@2.1.19/astronomy.browser.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-  <style>
-    body {
-      background-color: #0b1120;
-      color: #e2e8f0;
-      font-family: "Inter", "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
-      font-size: 15px;
-      line-height: 1.55;
-    }
-    .wx-木 { color: #4ade80; }
-    .wx-火 { color: #f87171; }
-    .wx-土 { color: #fbbf24; }
-    .wx-金 { color: #facc15; }
-    .wx-水 { color: #60a5fa; }
-    .bg-wx-木 { background-color: #22c55e; }
-    .bg-wx-火 { background-color: #ef4444; }
-    .bg-wx-土 { background-color: #d97706; }
-    .bg-wx-金 { background-color: #eab308; }
-    .bg-wx-水 { background-color: #3b82f6; }
-
-    .zw-grid {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      grid-template-rows: repeat(4, minmax(238px, auto));
-      gap: 10px;
-    }
-    .zw-center {
-      grid-column: 2 / 4;
-      grid-row: 2 / 4;
-    }
-    .sihua-祿 { background: #16a34a; color: #fff; }
-    .sihua-權 { background: #dc2626; color: #fff; }
-    .sihua-科 { background: #2563eb; color: #fff; }
-    .sihua-忌 { background: #9333ea; color: #fff; }
-
-    .palace-selected { border-color: #f59e0b !important; box-shadow: 0 0 16px rgba(245, 158, 11, 0.45); }
-    .palace-target { border-color: #38bdf8 !important; background-color: rgba(56, 189, 248, 0.1) !important; }
-    .palace-trine { border-color: #a855f7 !important; background-color: rgba(168, 85, 247, 0.1) !important; }
-
-    .bright-廟, .bright-旺 { color: #fbbf24; }
-    .bright-得, .bright-利 { color: #94a3b8; }
-    .bright-平, .bright-不 { color: #64748b; }
-    .bright-陷 { color: #f87171; }
-
-    .svg-tooltip {
-      pointer-events: none;
-      transition: opacity 0.12s ease;
-    }
-  </style>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="libs/lunar.min.js"></script>
+  <script src="libs/astronomy.browser.min.js"></script>
+  <script src="libs/html2canvas.min.js"></script>
 </head>
 <body class="min-h-screen p-3 sm:p-5 lg:p-6">
 
@@ -74,7 +26,7 @@
             <h1 class="text-2xl md:text-3xl font-black bg-gradient-to-r from-amber-300 via-sky-300 to-indigo-300 bg-clip-text text-transparent">
               三合一中西命盤系統
             </h1>
-            <span class="text-xs px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 font-semibold">v2.2 單盤匯出＋AI全資訊版</span>
+            <span class="text-xs px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 font-semibold">v2.2 純本地離線版</span>
             <button type="button" id="btn-toggle-form" onclick="toggleInputPanel()" class="text-xs px-3 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
               ▲ 收合輸入列
             </button>
@@ -669,7 +621,7 @@
 
       try {
         if (typeof Solar === 'undefined' || typeof Astronomy === 'undefined') {
-          throw new Error('外部曆法或天文套件尚未載入完成，請確認網路連線並重新整理頁面。');
+          throw new Error('尚未找到本機排盤套件（libs/lunar.min.js 或 libs/astronomy.browser.min.js）。請先執行資料夾內的 download_libs.bat（Windows）或 download_libs.sh（macOS/Linux）一鍵下載，完成後重新整理本頁即可永久離線使用！');
         }
 
         const name = document.getElementById('inp-name').value.trim() || '本人命盤';
@@ -2299,7 +2251,7 @@ ${getAstroDataBlock(100)}
 
     async function exportPanelPNG(type) {
       if (typeof html2canvas === 'undefined') {
-        showToast('圖片匯出套件尚未載入完成，請確認網路連線', true);
+        showToast('尚未找到本機截圖套件（libs/html2canvas.min.js），請先執行 download_libs 腳本下載', true);
         return;
       }
       const { params } = currentCalcState;
