@@ -1,0 +1,1564 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>線性年曆產生器</title>
+  <style>
+    :root {
+      --bg-page: #f4f5f7;
+      --bg-card: #ffffff;
+      --border-ui: #e2e5ea;
+      --text-main: #18181b;
+      --text-muted: #52525b;
+      --accent: #18181b;
+      --accent-hover: #27272a;
+      --red-text: #a6262b;
+      --red-cell: #c81e1e;
+      --red-soft: #fef2f2;
+      --red-border: #fca5a5;
+      --grid-border: #888888;
+      --empty-cell: #dcdcdc;
+      --font-ui: 'Inter', 'PingFang TC', 'Microsoft JhengHei', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-cal-label: 'Chalkboard SE', 'Comic Sans MS', 'Marker Felt', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+      --font-cal-num: 'Segoe UI', 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: var(--font-ui);
+      background-color: var(--bg-page);
+      color: var(--text-main);
+      min-height: 100vh;
+      padding: 16px;
+      line-height: 1.4;
+    }
+
+    .app-container {
+      max-width: 1480px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    /* Toolbar */
+    .toolbar {
+      background: var(--bg-card);
+      border: 1px solid var(--border-ui);
+      border-radius: 12px;
+      padding: 10px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+    }
+
+    .toolbar-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .year-control {
+      display: inline-flex;
+      align-items: center;
+      background: #f8f9fa;
+      border: 1px solid #d4d4d8;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .year-btn {
+      background: transparent;
+      border: none;
+      padding: 7px 11px;
+      cursor: pointer;
+      font-size: 13px;
+      color: var(--text-main);
+      transition: background 0.15s;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .year-btn:hover {
+      background: #e4e4e7;
+    }
+
+    .year-input {
+      width: 70px;
+      border: none;
+      border-left: 1px solid #d4d4d8;
+      border-right: 1px solid #d4d4d8;
+      background: #ffffff;
+      text-align: center;
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text-main);
+      padding: 6px 4px;
+      font-family: var(--font-ui);
+      outline: none;
+      -moz-appearance: textfield;
+    }
+
+    .year-input::-webkit-outer-spin-button,
+    .year-input::-webkit-inner-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 13px;
+      border-radius: 8px;
+      border: 1px solid #d4d4d8;
+      background: #ffffff;
+      color: var(--text-main);
+      font-size: 13px;
+      font-weight: 600;
+      font-family: var(--font-ui);
+      cursor: pointer;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+      user-select: none;
+    }
+
+    .btn:hover {
+      background: #f4f4f5;
+      border-color: #a1a1aa;
+    }
+
+    .btn:active {
+      transform: translateY(1px);
+    }
+
+    .btn-primary {
+      background: #18181b;
+      color: #ffffff;
+      border-color: #18181b;
+    }
+
+    .btn-primary:hover {
+      background: #27272a;
+      border-color: #27272a;
+    }
+
+    .btn-red-active {
+      background: var(--red-cell);
+      color: #ffffff;
+      border-color: var(--red-cell);
+    }
+
+    .btn-red-active:hover {
+      background: #b91c1c;
+      border-color: #b91c1c;
+    }
+
+    .btn-edit-active {
+      background: #fef2f2;
+      color: #b91c1c;
+      border-color: #ef4444;
+      box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.15);
+    }
+
+    .btn-edit-active:hover {
+      background: #fee2e2;
+    }
+
+    .btn-memo-on {
+      background: #eff6ff;
+      color: #1d4ed8;
+      border-color: #93c5fd;
+    }
+
+    .btn-memo-on:hover {
+      background: #dbeafe;
+    }
+
+    .dot-swatch {
+      width: 11px;
+      height: 11px;
+      border-radius: 3px;
+      display: inline-block;
+      border: 1px solid rgba(0, 0, 0, 0.2);
+    }
+
+    .dot-swatch.is-text {
+      background: #ffffff;
+      position: relative;
+    }
+
+    .dot-swatch.is-text::after {
+      content: '1';
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 9px;
+      font-weight: 800;
+      color: var(--red-text);
+      line-height: 1;
+    }
+
+    .dot-swatch.is-cell {
+      background: var(--red-cell);
+      border-color: #991b1b;
+    }
+
+    /* Edit Red Days Sub-bar */
+    .edit-subbar {
+      display: none;
+      background: #fff5f5;
+      border: 1px solid #fecaca;
+      border-radius: 10px;
+      padding: 9px 14px;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 13px;
+      color: #7f1d1d;
+    }
+
+    .edit-subbar.visible {
+      display: flex;
+    }
+
+    .edit-subbar-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 500;
+    }
+
+    .edit-badge {
+      background: #dc2626;
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+
+    .edit-subbar-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn-sm {
+      padding: 5px 10px;
+      font-size: 12px;
+      border-radius: 6px;
+    }
+
+    .toggle-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 12px;
+      background: #ffffff;
+      border: 1px solid #fca5a5;
+      padding: 5px 10px;
+      border-radius: 6px;
+      color: #7f1d1d;
+      user-select: none;
+    }
+
+    .toggle-label input {
+      accent-color: #dc2626;
+      cursor: pointer;
+    }
+
+    /* Calendar Card & Sheet */
+    .calendar-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-ui);
+      border-radius: 12px;
+      padding: 16px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+      overflow-x: auto;
+    }
+
+    .calendar-sheet {
+      background: #ffffff;
+      min-width: 1060px;
+      width: 100%;
+      padding: 8px 6px 10px 6px;
+    }
+
+    .sheet-header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      padding-left: 6px;
+      padding-right: 2px;
+    }
+
+    .sheet-year {
+      font-family: var(--font-cal-label);
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: 1px;
+      color: #111111;
+      line-height: 1;
+    }
+
+    .sheet-hint {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    /* Linear Grid Table */
+    .cal-grid {
+      display: grid;
+      grid-template-columns: 60px repeat(37, minmax(26px, 1fr));
+      width: 100%;
+    }
+
+    /* Header row */
+    .cal-corner {
+      background: #ffffff;
+    }
+
+    .cal-weekday {
+      background: #000000;
+      color: #ffffff;
+      font-family: var(--font-cal-label);
+      font-size: 13px;
+      font-weight: 700;
+      text-align: center;
+      padding: 5px 0;
+      border-right: 1.5px solid #ffffff;
+      border-bottom: 1.5px solid var(--grid-border);
+      user-select: none;
+      letter-spacing: 0.3px;
+    }
+
+    .cal-weekday:last-of-type {
+      border-right: 1px solid #000000;
+    }
+
+    /* Month label cell */
+    .cal-month-label {
+      background: #ffffff;
+      color: #111111;
+      font-family: var(--font-cal-label);
+      font-size: 18px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      padding-left: 4px;
+      padding-right: 8px;
+      user-select: none;
+      letter-spacing: 0.5px;
+    }
+
+    /* Day & Empty cells */
+    .cal-cell {
+      min-height: 54px;
+      border-right: 1px solid var(--grid-border);
+      border-bottom: 1px solid var(--grid-border);
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      background: #ffffff;
+      transition: background-color 0.12s ease, box-shadow 0.12s ease;
+    }
+
+    .cal-cell.first-col {
+      border-left: 1.5px solid var(--grid-border);
+    }
+
+    .cal-cell.empty-cell {
+      background: var(--empty-cell);
+    }
+
+    .cal-cell.day-cell {
+      cursor: pointer;
+    }
+
+    .cal-cell.day-cell:hover {
+      box-shadow: inset 0 0 0 2px #3b82f6;
+      z-index: 2;
+    }
+
+    .calendar-sheet.edit-red-mode .cal-cell.day-cell:hover {
+      box-shadow: inset 0 0 0 2px #dc2626;
+      background-color: #fff1f2;
+    }
+
+    .day-num {
+      font-family: var(--font-cal-num);
+      font-size: 13px;
+      font-weight: 500;
+      color: #222222;
+      text-align: right;
+      padding: 2px 4px 0 2px;
+      line-height: 1.25;
+      user-select: none;
+    }
+
+    /* Red day: Text mode */
+    .cal-cell.day-cell.is-red-text {
+      background: #ffffff;
+    }
+
+    .cal-cell.day-cell.is-red-text .day-num {
+      color: var(--red-text);
+      font-weight: 600;
+    }
+
+    /* Red day: Cell mode */
+    .cal-cell.day-cell.is-red-cell {
+      background: var(--red-cell);
+    }
+
+    .cal-cell.day-cell.is-red-cell .day-num {
+      color: #ffffff;
+      font-weight: 700;
+    }
+
+    .cal-cell.day-cell.is-red-cell .day-memo {
+      color: #fff5f5;
+    }
+
+    .calendar-sheet.edit-red-mode .cal-cell.day-cell.is-red-cell:hover {
+      background-color: #b91c1c;
+    }
+
+    /* Memo text inside cell */
+    .day-memo {
+      font-family: var(--font-ui);
+      font-size: 9.5px;
+      line-height: 1.18;
+      color: #3f3f46;
+      padding: 1px 3px 3px 3px;
+      word-break: break-word;
+      overflow: hidden;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      flex: 1;
+    }
+
+    .calendar-sheet.hide-memos .day-memo {
+      display: none;
+    }
+
+    /* Subtle memo dot when memos are hidden (not shown in exported PNG) */
+    .memo-hidden-dot {
+      display: none;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: #3b82f6;
+      position: absolute;
+      left: 3px;
+      bottom: 3px;
+    }
+
+    .cal-cell.day-cell.is-red-cell .memo-hidden-dot {
+      background: #fde047;
+    }
+
+    .calendar-sheet.hide-memos .cal-cell.has-memo .memo-hidden-dot {
+      display: block;
+    }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(24, 24, 27, 0.45);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 100;
+      backdrop-filter: blur(2px);
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal {
+      background: #ffffff;
+      border-radius: 14px;
+      width: 100%;
+      max-width: 400px;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.18);
+      overflow: hidden;
+      animation: modalIn 0.15s ease-out;
+    }
+
+    @keyframes modalIn {
+      from { opacity: 0; transform: scale(0.96) translateY(6px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+
+    .modal-header {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border-ui);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .modal-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .modal-close {
+      background: transparent;
+      border: none;
+      font-size: 20px;
+      color: var(--text-muted);
+      cursor: pointer;
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .modal-close:hover {
+      background: #f4f4f5;
+      color: var(--text-main);
+    }
+
+    .modal-body {
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .holiday-chip {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      color: #991b1b;
+      padding: 7px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .holiday-chip.visible {
+      display: flex;
+    }
+
+    .holiday-fill-btn {
+      background: #ffffff;
+      border: 1px solid #fca5a5;
+      color: #b91c1c;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    .holiday-fill-btn:hover {
+      background: #fee2e2;
+    }
+
+    .field-label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-main);
+      margin-bottom: 4px;
+      display: block;
+    }
+
+    .memo-textarea {
+      width: 100%;
+      min-height: 84px;
+      border: 1px solid #d4d4d8;
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-family: var(--font-ui);
+      font-size: 14px;
+      color: var(--text-main);
+      resize: vertical;
+      outline: none;
+    }
+
+    .memo-textarea:focus {
+      border-color: #2563eb;
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    }
+
+    .modal-red-toggle {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-main);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .modal-red-toggle input {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--red-cell);
+      cursor: pointer;
+    }
+
+    .modal-footer {
+      padding: 12px 18px;
+      border-top: 1px solid var(--border-ui);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: #fafafa;
+    }
+
+    .modal-footer-right {
+      display: flex;
+      gap: 8px;
+    }
+
+    .btn-danger-ghost {
+      background: transparent;
+      border-color: transparent;
+      color: #dc2626;
+    }
+
+    .btn-danger-ghost:hover {
+      background: #fef2f2;
+      border-color: #fecaca;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: #18181b;
+      color: #ffffff;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.22s ease;
+      z-index: 200;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    @media (max-width: 768px) {
+      body {
+        padding: 10px;
+      }
+      .toolbar {
+        padding: 10px;
+      }
+      .calendar-card {
+        padding: 10px;
+      }
+      .sheet-hint {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-container">
+    <!-- Control Toolbar (Excluded from exported image) -->
+    <header class="toolbar" aria-label="年曆控制列">
+      <div class="toolbar-group">
+        <div class="year-control" title="切換年份">
+          <button type="button" class="year-btn" id="btnPrevYear" aria-label="上一年">◀</button>
+          <input type="number" class="year-input" id="inputYear" min="1900" max="2100" value="2027" aria-label="年份" />
+          <button type="button" class="year-btn" id="btnNextYear" aria-label="下一年">▶</button>
+        </div>
+
+        <button type="button" class="btn" id="btnToggleRedStyle" title="切換紅日為紅字或紅格">
+          <span class="dot-swatch is-text" id="redStyleSwatch"></span>
+          <span id="redStyleLabel">紅日：紅字</span>
+        </button>
+
+        <button type="button" class="btn" id="btnEditRedMode" title="點選日期增減紅日">
+          <span>✎</span>
+          <span id="editRedLabel">修改紅日</span>
+        </button>
+
+        <button type="button" class="btn btn-memo-on" id="btnToggleMemos" title="開關顯示日子備忘">
+          <span id="memoEyeIcon">👁</span>
+          <span id="memoToggleLabel">備忘：顯示中</span>
+        </button>
+      </div>
+
+      <div class="toolbar-group">
+        <button type="button" class="btn btn-primary" id="btnExportPng" title="匯出不含按鈕的高清年曆圖片">
+          <span>⬇</span>
+          <span>一鍵匯出圖片</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Edit Red Days Sub-toolbar -->
+    <div class="edit-subbar" id="editSubbar">
+      <div class="edit-subbar-left">
+        <span class="edit-badge">修改紅日模式</span>
+        <span>直接點擊下方任何日期即可切換紅日（目前共 <strong id="redCountText">0</strong> 個紅日）</span>
+      </div>
+      <div class="edit-subbar-actions">
+        <label class="toggle-label">
+          <input type="checkbox" id="chkIncludeSundays" />
+          <span>星期日設為紅日</span>
+        </label>
+        <button type="button" class="btn btn-sm" id="btnResetHolidays">重設香港公眾假期</button>
+        <button type="button" class="btn btn-sm" id="btnClearRedDays">清除全部紅日</button>
+        <button type="button" class="btn btn-sm btn-primary" id="btnDoneEditRed">完成修改</button>
+      </div>
+    </div>
+
+    <!-- Printable / Exportable Calendar Sheet -->
+    <main class="calendar-card">
+      <div class="calendar-sheet" id="calendarSheet">
+        <div class="sheet-header">
+          <div class="sheet-year" id="sheetYearTitle">2027</div>
+          <div class="sheet-hint" id="sheetHint">點擊日期新增備忘，或按上方「修改紅日」點選調整紅日</div>
+        </div>
+        <div class="cal-grid" id="calendarGrid" role="grid" aria-label="全年線性日曆"></div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Day Memo Modal -->
+  <div class="modal-backdrop" id="memoModalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalDateTitle">
+    <div class="modal">
+      <div class="modal-header">
+        <div class="modal-title" id="modalDateTitle">2027年1月1日</div>
+        <button type="button" class="modal-close" id="btnModalClose" aria-label="關閉">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="holiday-chip" id="modalHolidayChip">
+          <span id="modalHolidayName"></span>
+          <button type="button" class="holiday-fill-btn" id="btnFillHolidayName">填入備忘</button>
+        </div>
+        <div>
+          <label class="field-label" for="memoInput">日子備忘</label>
+          <textarea class="memo-textarea" id="memoInput" placeholder="輸入當日備忘（例如：旅行、會議、生日、公眾假期…）"></textarea>
+        </div>
+        <label class="modal-red-toggle">
+          <input type="checkbox" id="modalRedCheckbox" />
+          <span>將此日設為紅日</span>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-sm btn-danger-ghost" id="btnClearMemo">清除備忘</button>
+        <div class="modal-footer-right">
+          <button type="button" class="btn btn-sm" id="btnModalCancel">取消</button>
+          <button type="button" class="btn btn-sm btn-primary" id="btnModalSave">儲存</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+      const WEEKDAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+      const WEEKDAY_ZH = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+      const TOTAL_COLS = 37;
+      const STORAGE_KEY = 'linear_yearly_calendar_v1';
+
+      // Grounded Hong Kong General Holidays (GovHK)
+      const HK_HOLIDAYS = {
+        2026: {
+          '2026-01-01': '一月一日',
+          '2026-02-17': '農曆年初一',
+          '2026-02-18': '農曆年初二',
+          '2026-02-19': '農曆年初三',
+          '2026-04-03': '耶穌受難節',
+          '2026-04-04': '耶穌受難節翌日',
+          '2026-04-06': '清明節翌日',
+          '2026-04-07': '復活節星期一翌日',
+          '2026-05-01': '勞動節',
+          '2026-05-25': '佛誕翌日',
+          '2026-06-19': '端午節',
+          '2026-07-01': '香港特別行政區成立紀念日',
+          '2026-09-26': '中秋節翌日',
+          '2026-10-01': '國慶日',
+          '2026-10-19': '重陽節翌日',
+          '2026-12-25': '聖誕節',
+          '2026-12-26': '聖誕節後第一個周日'
+        },
+        2027: {
+          '2027-01-01': '一月一日',
+          '2027-02-06': '農曆年初一',
+          '2027-02-07': '農曆年初二',
+          '2027-02-08': '農曆年初三',
+          '2027-02-09': '農曆年初四',
+          '2027-03-26': '耶穌受難節',
+          '2027-03-27': '耶穌受難節翌日',
+          '2027-03-29': '復活節星期一',
+          '2027-04-05': '清明節',
+          '2027-05-01': '勞動節',
+          '2027-05-13': '佛誕',
+          '2027-06-09': '端午節',
+          '2027-07-01': '香港特別行政區成立紀念日',
+          '2027-09-16': '中秋節翌日',
+          '2027-10-01': '國慶日',
+          '2027-10-08': '重陽節',
+          '2027-12-25': '聖誕節',
+          '2027-12-27': '聖誕節後第一個周日'
+        }
+      };
+
+      const state = {
+        year: 2027,
+        redStyle: 'text', // 'text' | 'cell'
+        showMemos: true,
+        editRedMode: false,
+        includeSundaysByYear: {},
+        redDaysByYear: {}, // { [year]: string[] }
+        memosByYear: {}    // { [year]: { [dateKey]: string } }
+      };
+
+      let activeModalDateKey = null;
+      let toastTimer = null;
+
+      // DOM Elements
+      const elInputYear = document.getElementById('inputYear');
+      const elBtnPrevYear = document.getElementById('btnPrevYear');
+      const elBtnNextYear = document.getElementById('btnNextYear');
+      const elBtnToggleRedStyle = document.getElementById('btnToggleRedStyle');
+      const elRedStyleSwatch = document.getElementById('redStyleSwatch');
+      const elRedStyleLabel = document.getElementById('redStyleLabel');
+      const elBtnEditRedMode = document.getElementById('btnEditRedMode');
+      const elEditRedLabel = document.getElementById('editRedLabel');
+      const elBtnToggleMemos = document.getElementById('btnToggleMemos');
+      const elMemoEyeIcon = document.getElementById('memoEyeIcon');
+      const elMemoToggleLabel = document.getElementById('memoToggleLabel');
+      const elBtnExportPng = document.getElementById('btnExportPng');
+
+      const elEditSubbar = document.getElementById('editSubbar');
+      const elRedCountText = document.getElementById('redCountText');
+      const elChkIncludeSundays = document.getElementById('chkIncludeSundays');
+      const elBtnResetHolidays = document.getElementById('btnResetHolidays');
+      const elBtnClearRedDays = document.getElementById('btnClearRedDays');
+      const elBtnDoneEditRed = document.getElementById('btnDoneEditRed');
+
+      const elCalendarSheet = document.getElementById('calendarSheet');
+      const elSheetYearTitle = document.getElementById('sheetYearTitle');
+      const elSheetHint = document.getElementById('sheetHint');
+      const elCalendarGrid = document.getElementById('calendarGrid');
+
+      const elModalBackdrop = document.getElementById('memoModalBackdrop');
+      const elModalDateTitle = document.getElementById('modalDateTitle');
+      const elModalHolidayChip = document.getElementById('modalHolidayChip');
+      const elModalHolidayName = document.getElementById('modalHolidayName');
+      const elBtnFillHolidayName = document.getElementById('btnFillHolidayName');
+      const elMemoInput = document.getElementById('memoInput');
+      const elModalRedCheckbox = document.getElementById('modalRedCheckbox');
+      const elBtnModalClose = document.getElementById('btnModalClose');
+      const elBtnModalCancel = document.getElementById('btnModalCancel');
+      const elBtnModalSave = document.getElementById('btnModalSave');
+      const elBtnClearMemo = document.getElementById('btnClearMemo');
+      const elToast = document.getElementById('toast');
+
+      function pad2(n) {
+        return n < 10 ? '0' + n : String(n);
+      }
+
+      function formatDateKey(year, monthIndex, day) {
+        return year + '-' + pad2(monthIndex + 1) + '-' + pad2(day);
+      }
+
+      function getDaysInMonth(year, monthIndex) {
+        return new Date(year, monthIndex + 1, 0).getDate();
+      }
+
+      function getDefaultHolidaysForYear(year) {
+        if (HK_HOLIDAYS[year]) {
+          return Object.keys(HK_HOLIDAYS[year]);
+        }
+        // Fixed solar holidays for other years
+        return [
+          year + '-01-01',
+          year + '-05-01',
+          year + '-07-01',
+          year + '-10-01',
+          year + '-12-25',
+          year + '-12-26'
+        ];
+      }
+
+      function getSundaysForYear(year) {
+        const sundays = [];
+        for (let m = 0; m < 12; m++) {
+          const days = getDaysInMonth(year, m);
+          for (let d = 1; d <= days; d++) {
+            if (new Date(year, m, d).getDay() === 0) {
+              sundays.push(formatDateKey(year, m, d));
+            }
+          }
+        }
+        return sundays;
+      }
+
+      function ensureYearInitialized(year) {
+        if (!state.redDaysByYear[year]) {
+          state.redDaysByYear[year] = getDefaultHolidaysForYear(year).slice();
+        }
+        if (typeof state.includeSundaysByYear[year] !== 'boolean') {
+          state.includeSundaysByYear[year] = false;
+        }
+        if (!state.memosByYear[year]) {
+          state.memosByYear[year] = {};
+        }
+      }
+
+      function getRedSet(year) {
+        ensureYearInitialized(year);
+        return new Set(state.redDaysByYear[year]);
+      }
+
+      function setRedSet(year, set) {
+        state.redDaysByYear[year] = Array.from(set).sort();
+      }
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return;
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            if (Number.isInteger(parsed.year) && parsed.year >= 1900 && parsed.year <= 2100) {
+              state.year = parsed.year;
+            }
+            if (parsed.redStyle === 'text' || parsed.redStyle === 'cell') {
+              state.redStyle = parsed.redStyle;
+            }
+            if (typeof parsed.showMemos === 'boolean') {
+              state.showMemos = parsed.showMemos;
+            }
+            if (parsed.includeSundaysByYear && typeof parsed.includeSundaysByYear === 'object') {
+              state.includeSundaysByYear = parsed.includeSundaysByYear;
+            }
+            if (parsed.redDaysByYear && typeof parsed.redDaysByYear === 'object') {
+              state.redDaysByYear = parsed.redDaysByYear;
+            }
+            if (parsed.memosByYear && typeof parsed.memosByYear === 'object') {
+              state.memosByYear = parsed.memosByYear;
+            }
+          }
+        } catch (e) {
+          // Ignore storage read errors in restricted environments
+        }
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            year: state.year,
+            redStyle: state.redStyle,
+            showMemos: state.showMemos,
+            includeSundaysByYear: state.includeSundaysByYear,
+            redDaysByYear: state.redDaysByYear,
+            memosByYear: state.memosByYear
+          }));
+        } catch (e) {
+          // Ignore storage write errors
+        }
+      }
+
+      function showToast(message) {
+        elToast.textContent = message;
+        elToast.classList.add('show');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+          elToast.classList.remove('show');
+        }, 2400);
+      }
+
+      function syncControlsUI() {
+        const year = state.year;
+        ensureYearInitialized(year);
+
+        elInputYear.value = String(year);
+        elSheetYearTitle.textContent = String(year);
+
+        // Red style button
+        if (state.redStyle === 'cell') {
+          elBtnToggleRedStyle.classList.add('btn-red-active');
+          elRedStyleSwatch.className = 'dot-swatch is-cell';
+          elRedStyleLabel.textContent = '紅日：紅格';
+        } else {
+          elBtnToggleRedStyle.classList.remove('btn-red-active');
+          elRedStyleSwatch.className = 'dot-swatch is-text';
+          elRedStyleLabel.textContent = '紅日：紅字';
+        }
+
+        // Edit red mode
+        if (state.editRedMode) {
+          elBtnEditRedMode.classList.add('btn-edit-active');
+          elEditRedLabel.textContent = '修改紅日中';
+          elEditSubbar.classList.add('visible');
+          elCalendarSheet.classList.add('edit-red-mode');
+          elSheetHint.textContent = '修改紅日模式：直接點擊任何日期格即可開關紅日';
+        } else {
+          elBtnEditRedMode.classList.remove('btn-edit-active');
+          elEditRedLabel.textContent = '修改紅日';
+          elEditSubbar.classList.remove('visible');
+          elCalendarSheet.classList.remove('edit-red-mode');
+          elSheetHint.textContent = '點擊日期新增備忘，或按上方「修改紅日」點選調整紅日';
+        }
+
+        elRedCountText.textContent = String(state.redDaysByYear[year].length);
+        elChkIncludeSundays.checked = Boolean(state.includeSundaysByYear[year]);
+
+        // Memo toggle button
+        if (state.showMemos) {
+          elBtnToggleMemos.classList.add('btn-memo-on');
+          elMemoEyeIcon.textContent = '👁';
+          elMemoToggleLabel.textContent = '備忘：顯示中';
+          elCalendarSheet.classList.remove('hide-memos');
+        } else {
+          elBtnToggleMemos.classList.remove('btn-memo-on');
+          elMemoEyeIcon.textContent = '🙈';
+          elMemoToggleLabel.textContent = '備忘：已隱藏';
+          elCalendarSheet.classList.add('hide-memos');
+        }
+      }
+
+      function renderCalendar() {
+        const year = state.year;
+        ensureYearInitialized(year);
+        const redSet = getRedSet(year);
+        const memos = state.memosByYear[year] || {};
+
+        const frag = document.createDocumentFragment();
+
+        // Top-left empty corner
+        const corner = document.createElement('div');
+        corner.className = 'cal-corner';
+        frag.appendChild(corner);
+
+        // 37 weekday headers
+        for (let c = 0; c < TOTAL_COLS; c++) {
+          const wh = document.createElement('div');
+          wh.className = 'cal-weekday';
+          wh.textContent = WEEKDAY_LETTERS[c % 7];
+          frag.appendChild(wh);
+        }
+
+        // 12 month rows
+        for (let m = 0; m < 12; m++) {
+          const mLabel = document.createElement('div');
+          mLabel.className = 'cal-month-label';
+          mLabel.textContent = MONTHS[m];
+          frag.appendChild(mLabel);
+
+          const firstWeekday = new Date(year, m, 1).getDay(); // 0=Sun..6=Sat
+          const daysInMonth = getDaysInMonth(year, m);
+
+          for (let c = 0; c < TOTAL_COLS; c++) {
+            const cell = document.createElement('div');
+            const dayNum = c - firstWeekday + 1;
+            const isFirstCol = c === 0;
+
+            if (dayNum < 1 || dayNum > daysInMonth) {
+              cell.className = 'cal-cell empty-cell' + (isFirstCol ? ' first-col' : '');
+            } else {
+              const dateKey = formatDateKey(year, m, dayNum);
+              const isRed = redSet.has(dateKey);
+              const memoText = (memos[dateKey] || '').trim();
+              const holidayName = HK_HOLIDAYS[year] && HK_HOLIDAYS[year][dateKey] ? HK_HOLIDAYS[year][dateKey] : '';
+
+              let cls = 'cal-cell day-cell';
+              if (isFirstCol) cls += ' first-col';
+              if (isRed) {
+                cls += state.redStyle === 'cell' ? ' is-red-cell' : ' is-red-text';
+              }
+              if (memoText) {
+                cls += ' has-memo';
+              }
+              cell.className = cls;
+              cell.dataset.date = dateKey;
+              cell.dataset.month = String(m);
+              cell.dataset.day = String(dayNum);
+
+              const titleParts = [year + '年' + (m + 1) + '月' + dayNum + '日'];
+              if (holidayName) titleParts.push(holidayName);
+              if (memoText) titleParts.push('備忘：' + memoText);
+              cell.title = titleParts.join(' · ');
+
+              const numEl = document.createElement('div');
+              numEl.className = 'day-num';
+              numEl.textContent = String(dayNum);
+              cell.appendChild(numEl);
+
+              if (memoText) {
+                const memoEl = document.createElement('div');
+                memoEl.className = 'day-memo';
+                memoEl.textContent = memoText;
+                cell.appendChild(memoEl);
+
+                const dotEl = document.createElement('span');
+                dotEl.className = 'memo-hidden-dot';
+                cell.appendChild(dotEl);
+              }
+            }
+
+            frag.appendChild(cell);
+          }
+        }
+
+        elCalendarGrid.innerHTML = '';
+        elCalendarGrid.appendChild(frag);
+        syncControlsUI();
+      }
+
+      function toggleRedDay(dateKey) {
+        const year = state.year;
+        const redSet = getRedSet(year);
+        if (redSet.has(dateKey)) {
+          redSet.delete(dateKey);
+        } else {
+          redSet.add(dateKey);
+        }
+        setRedSet(year, redSet);
+        saveState();
+        renderCalendar();
+      }
+
+      function openMemoModal(dateKey) {
+        const parts = dateKey.split('-');
+        const y = parseInt(parts[0], 10);
+        const m = parseInt(parts[1], 10) - 1;
+        const d = parseInt(parts[2], 10);
+        const wd = WEEKDAY_ZH[new Date(y, m, d).getDay()];
+
+        activeModalDateKey = dateKey;
+        elModalDateTitle.textContent = y + '年' + (m + 1) + '月' + d + '日（' + wd + '）';
+
+        const holidayName = HK_HOLIDAYS[y] && HK_HOLIDAYS[y][dateKey] ? HK_HOLIDAYS[y][dateKey] : '';
+        if (holidayName) {
+          elModalHolidayName.textContent = '香港公眾假期：' + holidayName;
+          elModalHolidayChip.classList.add('visible');
+        } else {
+          elModalHolidayChip.classList.remove('visible');
+        }
+
+        ensureYearInitialized(y);
+        elMemoInput.value = state.memosByYear[y][dateKey] || '';
+        elModalRedCheckbox.checked = getRedSet(y).has(dateKey);
+
+        elModalBackdrop.classList.add('open');
+        setTimeout(function () {
+          elMemoInput.focus();
+        }, 30);
+      }
+
+      function closeMemoModal() {
+        elModalBackdrop.classList.remove('open');
+        activeModalDateKey = null;
+      }
+
+      function saveMemoFromModal() {
+        if (!activeModalDateKey) return;
+        const year = state.year;
+        ensureYearInitialized(year);
+
+        const text = elMemoInput.value.trim();
+        if (text) {
+          state.memosByYear[year][activeModalDateKey] = text;
+        } else {
+          delete state.memosByYear[year][activeModalDateKey];
+        }
+
+        const redSet = getRedSet(year);
+        if (elModalRedCheckbox.checked) {
+          redSet.add(activeModalDateKey);
+        } else {
+          redSet.delete(activeModalDateKey);
+        }
+        setRedSet(year, redSet);
+
+        saveState();
+        closeMemoModal();
+        renderCalendar();
+        showToast('已儲存 ' + activeModalDateKey);
+      }
+
+      function setYear(newYear) {
+        const clamped = Math.max(1900, Math.min(2100, newYear));
+        if (isNaN(clamped)) return;
+        state.year = clamped;
+        ensureYearInitialized(state.year);
+        saveState();
+        renderCalendar();
+      }
+
+      // Wrap CJK / Latin text cleanly inside a canvas cell
+      function wrapCanvasText(ctx, text, maxWidth, maxLines) {
+        const lines = [];
+        const paragraphs = text.split(/\r?\n/);
+
+        for (let p = 0; p < paragraphs.length; p++) {
+          const para = paragraphs[p];
+          if (!para) {
+            if (lines.length < maxLines) lines.push('');
+            continue;
+          }
+          let current = '';
+          for (let i = 0; i < para.length; i++) {
+            const ch = para[i];
+            const test = current + ch;
+            if (ctx.measureText(test).width > maxWidth && current.length > 0) {
+              lines.push(current);
+              current = ch;
+              if (lines.length >= maxLines) break;
+            } else {
+              current = test;
+            }
+          }
+          if (current && lines.length < maxLines) {
+            lines.push(current);
+          }
+          if (lines.length >= maxLines) break;
+        }
+
+        return lines.slice(0, maxLines);
+      }
+
+      // High-DPI Native Canvas PNG Exporter (Excludes all UI controls & buttons)
+      function exportCalendarToPng() {
+        const year = state.year;
+        ensureYearInitialized(year);
+        const redSet = getRedSet(year);
+        const memos = state.memosByYear[year] || {};
+
+        const scale = 2; // 2x Retina / Print-ready sharpness
+        const padX = 36;
+        const padY = 32;
+        const titleHeight = 46;
+        const monthColW = 74;
+        const cellW = 36;
+        const headerH = 28;
+        const rowH = 66;
+
+        const logicalW = padX * 2 + monthColW + cellW * TOTAL_COLS;
+        const logicalH = padY * 2 + titleHeight + headerH + rowH * 12;
+
+        const canvas = document.createElement('canvas');
+        canvas.width = logicalW * scale;
+        canvas.height = logicalH * scale;
+
+        const ctx = canvas.getContext('2d');
+        ctx.scale(scale, scale);
+
+        // Background
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, logicalW, logicalH);
+
+        // Year title
+        ctx.fillStyle = '#111111';
+        ctx.font = '700 32px "Chalkboard SE", "Comic Sans MS", "PingFang TC", "Microsoft JhengHei", sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'alphabetic';
+        ctx.fillText(String(year), padX + 4, padY + 30);
+
+        const gridX = padX + monthColW;
+        const gridY = padY + titleHeight;
+
+        // Black weekday header bar
+        for (let c = 0; c < TOTAL_COLS; c++) {
+          const x = gridX + c * cellW;
+          ctx.fillStyle = '#000000';
+          ctx.fillRect(x, gridY, cellW, headerH);
+
+          // White vertical divider between weekday headers
+          if (c > 0) {
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(x, gridY);
+            ctx.lineTo(x, gridY + headerH);
+            ctx.stroke();
+          }
+
+          // Weekday letter
+          ctx.fillStyle = '#ffffff';
+          ctx.font = '700 15px "Chalkboard SE", "Comic Sans MS", "PingFang TC", "Microsoft JhengHei", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(WEEKDAY_LETTERS[c % 7], x + cellW / 2, gridY + headerH / 2 + 1);
+        }
+
+        // 12 Month Rows
+        for (let m = 0; m < 12; m++) {
+          const y = gridY + headerH + m * rowH;
+
+          // Month label
+          ctx.fillStyle = '#111111';
+          ctx.font = '700 20px "Chalkboard SE", "Comic Sans MS", "PingFang TC", "Microsoft JhengHei", sans-serif';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(MONTHS[m], padX + 4, y + rowH / 2 + 1);
+
+          const firstWeekday = new Date(year, m, 1).getDay();
+          const daysInMonth = getDaysInMonth(year, m);
+
+          for (let c = 0; c < TOTAL_COLS; c++) {
+            const x = gridX + c * cellW;
+            const dayNum = c - firstWeekday + 1;
+
+            if (dayNum < 1 || dayNum > daysInMonth) {
+              ctx.fillStyle = '#dcdcdc';
+              ctx.fillRect(x, y, cellW, rowH);
+            } else {
+              const dateKey = formatDateKey(year, m, dayNum);
+              const isRed = redSet.has(dateKey);
+              const isRedCell = isRed && state.redStyle === 'cell';
+
+              ctx.fillStyle = isRedCell ? '#c81e1e' : '#ffffff';
+              ctx.fillRect(x, y, cellW, rowH);
+
+              // Date number (top-right)
+              ctx.fillStyle = isRedCell ? '#ffffff' : (isRed ? '#a6262b' : '#222222');
+              ctx.font = (isRed ? '600 ' : '500 ') + '14px "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif';
+              ctx.textAlign = 'right';
+              ctx.textBaseline = 'top';
+              ctx.fillText(String(dayNum), x + cellW - 5, y + 4);
+
+              // Optional memo text
+              if (state.showMemos) {
+                const memoText = (memos[dateKey] || '').trim();
+                if (memoText) {
+                  ctx.fillStyle = isRedCell ? '#fff5f5' : '#3f3f46';
+                  ctx.font = '400 10px "PingFang TC", "Microsoft JhengHei", sans-serif';
+                  ctx.textAlign = 'left';
+                  ctx.textBaseline = 'top';
+                  const lines = wrapCanvasText(ctx, memoText, cellW - 6, 3);
+                  for (let li = 0; li < lines.length; li++) {
+                    ctx.fillText(lines[li], x + 3, y + 23 + li * 13);
+                  }
+                }
+              }
+            }
+
+            // Crisp cell border
+            ctx.strokeStyle = '#888888';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(x + 0.5, y + 0.5, cellW, rowH);
+          }
+        }
+
+        // Outer left border of grid for crisp look
+        ctx.strokeStyle = '#777777';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(gridX + 0.5, gridY + headerH);
+        ctx.lineTo(gridX + 0.5, gridY + headerH + rowH * 12);
+        ctx.stroke();
+
+        // Trigger PNG download
+        const fileName = 'calendar-' + year + (state.redStyle === 'cell' ? '-redcell' : '-redtext') + '.png';
+        try {
+          const dataUrl = canvas.toDataURL('image/png');
+          const link = document.createElement('a');
+          link.download = fileName;
+          link.href = dataUrl;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          showToast('已匯出 ' + fileName);
+        } catch (err) {
+          showToast('匯出圖片失敗，請重試');
+        }
+      }
+
+      // Event Listeners
+      elBtnPrevYear.addEventListener('click', function () {
+        setYear(state.year - 1);
+      });
+
+      elBtnNextYear.addEventListener('click', function () {
+        setYear(state.year + 1);
+      });
+
+      elInputYear.addEventListener('change', function () {
+        const val = parseInt(elInputYear.value, 10);
+        if (!isNaN(val)) {
+          setYear(val);
+        } else {
+          elInputYear.value = String(state.year);
+        }
+      });
+
+      elBtnToggleRedStyle.addEventListener('click', function () {
+        state.redStyle = state.redStyle === 'text' ? 'cell' : 'text';
+        saveState();
+        renderCalendar();
+        showToast(state.redStyle === 'cell' ? '已切換為紅格樣式' : '已切換為紅字樣式');
+      });
+
+      elBtnEditRedMode.addEventListener('click', function () {
+        state.editRedMode = !state.editRedMode;
+        syncControlsUI();
+      });
+
+      elBtnDoneEditRed.addEventListener('click', function () {
+        state.editRedMode = false;
+        syncControlsUI();
+      });
+
+      elChkIncludeSundays.addEventListener('change', function () {
+        const year = state.year;
+        const checked = elChkIncludeSundays.checked;
+        state.includeSundaysByYear[year] = checked;
+
+        const redSet = getRedSet(year);
+        const sundays = getSundaysForYear(year);
+        const defaultHolidaySet = new Set(getDefaultHolidaysForYear(year));
+
+        if (checked) {
+          sundays.forEach(function (d) { redSet.add(d); });
+          showToast('已將 ' + year + ' 年所有星期日設為紅日');
+        } else {
+          sundays.forEach(function (d) {
+            if (!defaultHolidaySet.has(d)) {
+              redSet.delete(d);
+            }
+          });
+          showToast('已取消一般星期日的紅日標記');
+        }
+
+        setRedSet(year, redSet);
+        saveState();
+        renderCalendar();
+      });
+
+      elBtnResetHolidays.addEventListener('click', function () {
+        const year = state.year;
+        const redSet = new Set(getDefaultHolidaysForYear(year));
+        if (state.includeSundaysByYear[year]) {
+          getSundaysForYear(year).forEach(function (d) { redSet.add(d); });
+        }
+        setRedSet(year, redSet);
+        saveState();
+        renderCalendar();
+        showToast('已重設 ' + year + ' 年公眾假期');
+      });
+
+      elBtnClearRedDays.addEventListener('click', function () {
+        const year = state.year;
+        state.includeSundaysByYear[year] = false;
+        state.redDaysByYear[year] = [];
+        saveState();
+        renderCalendar();
+        showToast('已清除 ' + year + ' 年全部紅日');
+      });
+
+      elBtnToggleMemos.addEventListener('click', function () {
+        state.showMemos = !state.showMemos;
+        saveState();
+        syncControlsUI();
+        showToast(state.showMemos ? '已顯示日子備忘' : '已隱藏日子備忘');
+      });
+
+      elBtnExportPng.addEventListener('click', exportCalendarToPng);
+
+      // Grid delegation for clicking any date cell
+      elCalendarGrid.addEventListener('click', function (e) {
+        const cell = e.target.closest('.day-cell');
+        if (!cell) return;
+        const dateKey = cell.dataset.date;
+        if (!dateKey) return;
+
+        if (state.editRedMode) {
+          toggleRedDay(dateKey);
+        } else {
+          openMemoModal(dateKey);
+        }
+      });
+
+      // Modal events
+      elBtnModalClose.addEventListener('click', closeMemoModal);
+      elBtnModalCancel.addEventListener('click', closeMemoModal);
+      elBtnModalSave.addEventListener('click', saveMemoFromModal);
+
+      elBtnClearMemo.addEventListener('click', function () {
+        elMemoInput.value = '';
+        saveMemoFromModal();
+      });
+
+      elBtnFillHolidayName.addEventListener('click', function () {
+        if (!activeModalDateKey) return;
+        const y = parseInt(activeModalDateKey.split('-')[0], 10);
+        const name = HK_HOLIDAYS[y] && HK_HOLIDAYS[y][activeModalDateKey];
+        if (name) {
+          elMemoInput.value = elMemoInput.value.trim() ? elMemoInput.value.trim() + ' ' + name : name;
+          elMemoInput.focus();
+        }
+      });
+
+      elModalBackdrop.addEventListener('click', function (e) {
+        if (e.target === elModalBackdrop) {
+          closeMemoModal();
+        }
+      });
+
+      document.addEventListener('keydown', function (e) {
+        if (!elModalBackdrop.classList.contains('open')) return;
+        if (e.key === 'Escape') {
+          closeMemoModal();
+        } else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+          saveMemoFromModal();
+        }
+      });
+
+      // Init
+      loadState();
+      ensureYearInitialized(state.year);
+      renderCalendar();
+    })();
+  </script>
+</body>
+</html>
